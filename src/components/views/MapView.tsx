@@ -1,0 +1,1117 @@
+'use client';
+import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { ArrowLeftRight, Bus, Clock, Construction, Footprints, MapPin, Navigation, Route, SlidersHorizontal, Store, TrainFront, TramFront, X } from 'lucide-react';
+import type { Arrival, Business, LatLng, OperatorKind, RouteDetail, RouteSummary, Stop, Vehicle } from '@/lib/types';
+import type { RailNetwork, RailStation } from '@/lib/rail';
+import type { SearchResultItem } from '@/app/api/search/route';
+import { APP, DEFAULT_REGION } from '@/config/app';
+import { DEFAULT_REGIONAL_BUS_GROUP, type RegionalBusGroup } from '@/config/regional-groups';
+import marmarayRaw from '@/data/marmaray.json';
+import metroRaw from '@/data/metro.json';
+import akcarayRaw from '@/data/akcaray.json';
+import { useFavorites, type FavoriteShortcut } from '@/hooks/useFavorites';
+import { useLivePoll } from '@/hooks/useLivePoll';
+import { useLocation } from '@/hooks/useLocation';
+import { useMapInteractionProfile } from '@/hooks/useMapInteractionProfile';
+import { useWalkRoute } from '@/hooks/useWalkRoute';
+import { useViewportStops } from '@/hooks/useViewportStops';
+import {
+  Map as TransitMap,
+  type MapBus,
+  type MapLine,
+  type MapStop,
+  type MarmarayLayerData,
+  type MarmarayStation,
+  type MetroLayerData,
+  type MetroStation,
+  type RailNetworkLayer,
+} from '@/components/map/Map';
+import { SearchBar } from '@/components/map/SearchBar';
+import { QuickAccessBar } from '@/components/map/QuickAccessBar';
+import { ShortcutModal } from '@/components/map/ShortcutModal';
+import { StopDrawer } from '@/components/map/StopDrawer';
+import { StationInfoCard } from '@/components/map/StationInfoCard';
+import { MetroStationCard } from '@/components/map/MetroStationCard';
+import { RailStationCard } from '@/components/map/RailStationCard';
+import { LiveStatus } from '@/components/transit/LiveStatus';
+import { OperatorLegend, RouteBadge } from '@/components/transit/RouteBadge';
+import { SchedulePanel } from '@/components/transit/SchedulePanel';
+import { formatDistance, osmDirectionsUrl } from '@/lib/geo';
+
+const MARMARAY = {
+  lines: marmarayRaw.lines as [number, number][][],
+  stations: marmarayRaw.stations as MarmarayStation[],
+};
+
+const METRO = {
+  name: metroRaw.name,
+  lengthKm: metroRaw.lengthKm,
+  stationCount: metroRaw.stationCount,
+  lines: metroRaw.lines as [number, number][][],
+  stations: metroRaw.stations as MetroStation[],
+};
+
+const AKCARAY = akcarayRaw as unknown as RailNetwork;
+
+const KINDS: { id: OperatorKind; label: string }[] = [
+  { id: 'ulasimpark', label: 'UlaşımPark' },
+  { id: 'kooperatif', label: 'Kooperatif' },
+  { id: 'unknown', label: 'Diğer' },
+];
+
+/** Gerçek headSign metnini (ör. "KİRAZPINAR - BAYRAMOĞLU" veya "BAYRAMOĞLU-KİRAZPINAR") okunaklı yön başlığına dönüştürür. */
+function formatDirectionHeading(headSign: string): string {
+  const clean = (headSign || '').trim();
+  if (!clean) return '';
+  const parts = clean.split(/\s*[-–—]\s*/).filter(Boolean);
+  const titleTr = (s: string) =>
+    s
+      .split(/\s+/)
+      .map((w) => {
+        if (/^(OSB|SGK|SSK|GTÜ|TCDD|A\.Ş\.)$/i.test(w)) return w.toLocaleUpperCase('tr-TR');
+        const lower = w.toLocaleLowerCase('tr-TR');
+        return lower.charAt(0).toLocaleUpperCase('tr-TR') + lower.slice(1);
+      })
+      .join(' ');
+  return parts.length >= 2 ? parts.map(titleTr).join(' → ') : titleTr(clean);
+}
+
+/**
+ * Ana sayfa (/) ve tam ekran harita (/harita) için ortak harita merkezli görünüm.
+ * - Varsayılan açılış: "Kirazpınar Otobüsleri" hızlı erişim sekmesi (tüm aktif Kirazpınar araçları, güzergâh çizgisi yok, otomatik durak yok).
+ * - Hat seçimi (`routeCode`) ve durak seçimi (`selectedStop`) bağımsız state'lerle yönetilir.
+ * - "Durağa git" modu: yaya rotası (OpenRouteService) + otobüse yetişme tahmini + manuel başlangıç seçimi.
+ */
+export function MapView() {
+  const searchParams = useSearchParams();
+  const { position, request } = useLocation();
+  const fav = useFavorites();
+  const interaction = useMapInteractionProfile();
+
+  // Katman açma/kapatma (Marmaray/Akçaray/Metro görünürlüğü kullanıcı kontrolündedir)
+  const [layers, setLayers] = useState({ buses: true, stops: true, routes: true, akcaray: true, marmaray: true, metro: true, biz: true });
+  const [kinds, setKinds] = useState<OperatorKind[]>([]);
+
+  // Aktif bölgesel otobüs grubu (varsayılan: Kirazpınar Otobüsleri) ve aktif hızlı erişim sekmesi
+  const [activeRegionalGroup, setActiveRegionalGroup] = useState<RegionalBusGroup>(DEFAULT_REGIONAL_BUS_GROUP);
+  const [activeQuickId, setActiveQuickId] = useState<string | null>(DEFAULT_REGIONAL_BUS_GROUP.id);
+
+  // --- BAĞIMSIZ STATE 1: Hat odaklı takip ---
+  const [routeCode, setRouteCode] = useState<string>('');
+  const [selectedDirection, setSelectedDirection] = useState<string | null>(null);
+  const [selectedBusId, setSelectedBusId] = useState<string | null>(null);
+  const [routes, setRoutes] = useState<RouteSummary[]>([]);
+  const [routeDetail, setRouteDetail] = useState<RouteDetail | null>(null);
+  const [routeScheduleOpen, setRouteScheduleOpen] = useState(false);
+
+  // --- BAĞIMSIZ STATE 2: Durak odaklı takip ---
+  const [selectedStop, setSelectedStop] = useState<Stop | null>(null);
+  const [stopArrivals, setStopArrivals] = useState<Arrival[]>([]);
+
+  // --- DURAĞA ULAŞMA MODU ("Durağa git") ---
+  const [goToStopMode, setGoToStopMode] = useState(false);
+  const [walkTarget, setWalkTarget] = useState<(LatLng & { name: string }) | null>(null);
+  const [manualOrigin, setManualOrigin] = useState<LatLng | null>(null);
+  const [pickingOrigin, setPickingOrigin] = useState(false);
+
+  // Raylı sistem istasyon seçimi + tek seferlik odaklama hedefi
+  const [selectedStation, setSelectedStation] = useState<MarmarayStation | null>(null);
+  const [selectedMetroStation, setSelectedMetroStation] = useState<MetroStation | null>(null);
+  const [selectedRail, setSelectedRail] = useState<{ network: RailNetwork; station: RailStation } | null>(null);
+  const [focusTarget, setFocusTarget] = useState<{ lat: number; lng: number; zoom?: number; key: string } | null>(null);
+
+  // Kısayol ekleme / düzenleme modalı
+  const [shortcutModal, setShortcutModal] = useState<'add' | 'manage' | null>(null);
+
+  const viewport = useViewportStops(interaction.stopMinZoom);
+  const viewportStops = viewport.stops;
+
+  const [panel, setPanel] = useState(false);
+  const [businesses] = useState<Business[]>([]);
+
+  useEffect(() => {
+    fetch('/api/routes').then((r) => r.json()).then((j) => setRoutes(j.routes ?? [])).catch(() => {});
+  }, []);
+
+  // Seçili hat detayı (duraklar + yönler + 4 aşamalı güzergâh)
+  useEffect(() => {
+    setRouteDetail(null);
+    if (!routeCode) return;
+    const c = new AbortController();
+    fetch(`/api/routes/${encodeURIComponent(routeCode)}`, { signal: c.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: RouteDetail | null) => {
+        if (!d) return;
+        setRouteDetail(d);
+        setSelectedDirection((prev) => (prev && d.directions.some((x) => x.direction === prev) ? prev : d.directions[0]?.direction ?? null));
+      })
+      .catch(() => {});
+    return () => c.abort();
+  }, [routeCode]);
+
+  // Tüm aktif takipleri temizle (raylı sistem katman görünürlüğüne dokunmaz)
+  const resetAllTracking = useCallback(() => {
+    setRouteCode('');
+    setRouteDetail(null);
+    setRouteScheduleOpen(false);
+    setSelectedDirection(null);
+    setSelectedBusId(null);
+    setSelectedStop(null);
+    setStopArrivals([]);
+    setSelectedStation(null);
+    setSelectedMetroStation(null);
+    setSelectedRail(null);
+    setGoToStopMode(false);
+    setWalkTarget(null);
+    setManualOrigin(null);
+    setPickingOrigin(false);
+  }, []);
+
+  // Hat seçimi: yürüyüş rotası (`goToStopMode`/`walkTarget`) ve açık durak paneli (`selectedStop`) BAĞIMSIZ olarak korunur!
+  const selectRoute = useCallback((code: string, direction?: string | null, busId?: string | null) => {
+    setSelectedStation(null);
+    setSelectedMetroStation(null);
+    setSelectedRail(null);
+    setPickingOrigin(false);
+    setRouteCode(code);
+    setRouteScheduleOpen(false);
+    setSelectedDirection(direction ?? null);
+    setSelectedBusId(busId ?? null);
+  }, []);
+
+  const clearRoute = useCallback(() => {
+    setRouteCode('');
+    setRouteDetail(null);
+    setRouteScheduleOpen(false);
+    setSelectedDirection(null);
+    setSelectedBusId(null);
+    setActiveQuickId((prev) => (prev?.startsWith('route:') ? activeRegionalGroup.id : prev));
+  }, [activeRegionalGroup.id]);
+
+  // Durak odakla + isteğe bağlı olarak "Durağa git" modunu etkinleştir
+  const focusStop = useCallback(
+    (stop: Stop, opts?: { clearExistingRoute?: boolean; enableGoTo?: boolean; quickId?: string | null }) => {
+      if (opts?.clearExistingRoute) {
+        setRouteCode('');
+        setRouteDetail(null);
+        setSelectedDirection(null);
+        setSelectedBusId(null);
+      }
+      setSelectedStation(null);
+      setSelectedMetroStation(null);
+      setSelectedRail(null);
+      setSelectedStop(stop);
+      if (opts?.quickId !== undefined) setActiveQuickId(opts.quickId);
+      setFocusTarget({ lat: stop.lat, lng: stop.lng, zoom: 16, key: `stop-${stop.id}-${Date.now()}` });
+      if (opts?.enableGoTo) {
+        setGoToStopMode(true);
+        setWalkTarget(stop);
+        if (!position && !manualOrigin) request();
+      }
+    },
+    [position, manualOrigin, request],
+  );
+
+  // URL parametreleriyle (Favoriler sayfasından) doğrudan açılış: ?durak=60512, ?durak=60512&git=1, ?hat=480, ?istasyon=marmaray:gebze
+  const queryStopId = searchParams.get('durak');
+  const queryGoTo = searchParams.get('git') === '1';
+  const queryRoute = searchParams.get('hat');
+  const queryStation = searchParams.get('istasyon');
+
+  useEffect(() => {
+    if (queryRoute) {
+      resetAllTracking();
+      setActiveQuickId(`route:${queryRoute}`);
+      selectRoute(queryRoute);
+      return;
+    }
+    if (queryStation) {
+      const [net, stId] = queryStation.split(':');
+      if (net === 'marmaray') {
+        const st = MARMARAY.stations.find((s) => s.id === stId);
+        if (st) {
+          resetAllTracking();
+          setLayers((l) => ({ ...l, marmaray: true }));
+          setSelectedStation(st);
+          setActiveQuickId(`rail:marmaray:${st.id}`);
+          setFocusTarget({ lat: st.lat, lng: st.lng, zoom: 15, key: `qm-${st.id}-${Date.now()}` });
+        }
+      } else if (net === 'metro') {
+        const st = METRO.stations.find((s) => s.id === stId);
+        if (st) {
+          resetAllTracking();
+          setLayers((l) => ({ ...l, metro: true }));
+          setSelectedMetroStation(st);
+          setActiveQuickId(`rail:metro:${st.id}`);
+          setFocusTarget({ lat: st.lat, lng: st.lng, zoom: 15, key: `qmt-${st.id}-${Date.now()}` });
+        }
+      } else if (net === 'akcaray') {
+        const st = AKCARAY.stations.find((s) => s.id === stId);
+        if (st) {
+          resetAllTracking();
+          setLayers((l) => ({ ...l, akcaray: true }));
+          setSelectedRail({ network: AKCARAY, station: st });
+          setActiveQuickId(`rail:akcaray:${st.id}`);
+          setFocusTarget({ lat: st.lat, lng: st.lng, zoom: 15, key: `qa-${st.id}-${Date.now()}` });
+        }
+      }
+      return;
+    }
+    if (!queryStopId || !/^\d{1,8}$/.test(queryStopId)) return;
+    fetch(`/api/stops/${queryStopId}/arrivals`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((env) => {
+        const st = env?.data?.stop;
+        if (st && st.lat != null && st.lng != null) {
+          focusStop(
+            { id: st.id, name: st.name, lat: st.lat, lng: st.lng, inRegion: false, routeCodes: [] },
+            { clearExistingRoute: true, enableGoTo: queryGoTo, quickId: `stop:${st.id}` },
+          );
+        }
+      })
+      .catch(() => {});
+  }, [queryStopId, queryGoTo, queryRoute, queryStation, resetAllTracking, selectRoute, focusStop]);
+
+  // Canlı araç yoklama URL'si:
+  // - Hat seçiliyse: yalnızca o hattın seçili yönünün canlı araçları
+  // - Durak seçiliyse (veya Durağa git modunda durak seçiliyse): arka plan grup sorgusunu DURDUR (yalnızca StopDrawer o durağı sorgular!)
+  // - Aksi halde: aktif bölgesel otobüs grubu (varsayılan: Kirazpınar Otobüsleri)
+  const liveUrl = useMemo(() => {
+    if (!layers.buses) return null;
+    if (routeCode) {
+      return `/api/routes/${encodeURIComponent(routeCode)}/vehicles${selectedDirection ? `?direction=${selectedDirection}` : ''}`;
+    }
+    if (selectedStop) return null;
+    return activeRegionalGroup.vehiclesApiUrl;
+  }, [layers.buses, routeCode, selectedDirection, selectedStop, activeRegionalGroup]);
+
+  const live = useLivePoll<Vehicle[]>(liveUrl);
+  const isLive = live.env?.status === 'live' && !live.clientError;
+
+  // Yürüyüş rotası başlangıç noktası: manuel başlangıç varsa o, yoksa izinli GPS konumu
+  const walkOrigin = manualOrigin ?? position;
+  const walkOriginKind: 'gps' | 'manual' | 'none' = manualOrigin ? 'manual' : position ? 'gps' : 'none';
+  const walk = useWalkRoute(walkTarget ? walkOrigin : null, walkTarget);
+
+  const stopLookup = useMemo(() => {
+    const m = new Map<string, Stop>();
+    for (const s of viewportStops) m.set(s.id, s);
+    if (routeDetail) {
+      for (const d of routeDetail.directions) {
+        for (const s of d.stops) {
+          if (!m.has(s.id)) m.set(s.id, { ...s, inRegion: false, routeCodes: [routeDetail.code] });
+        }
+      }
+    }
+    if (selectedStop && !m.has(selectedStop.id)) m.set(selectedStop.id, selectedStop);
+    return m;
+  }, [viewportStops, routeDetail, selectedStop]);
+
+  const handleStopClick = useCallback(
+    (id: string) => {
+      const found = stopLookup.get(id);
+      if (!found) return;
+      setSelectedStation(null);
+      setSelectedMetroStation(null);
+      setSelectedRail(null);
+      setRouteScheduleOpen(false);
+      setPickingOrigin(false);
+      setSelectedStop(found);
+      if (goToStopMode) {
+        // Hedef durak değiştiğinde yürüyüş rotası yeni durağa güncellenir; varsa seçili hat bağımsız kalır
+        setWalkTarget(found);
+        if (!position && !manualOrigin) request();
+      }
+    },
+    [stopLookup, goToStopMode, position, manualOrigin, request],
+  );
+
+  // Durak panelini kapat: durak seçimi, yürüyüş rotası ve durak araçları temizlenir; aktif hat varsa KORUNUR
+  const closeStopDrawer = useCallback(() => {
+    setSelectedStop(null);
+    setStopArrivals([]);
+    setWalkTarget(null);
+    setGoToStopMode(false);
+    setManualOrigin(null);
+    setPickingOrigin(false);
+    setActiveQuickId((prev) => (prev?.startsWith('stop:') ? (routeCode ? `route:${routeCode}` : activeRegionalGroup.id) : prev));
+  }, [routeCode, activeRegionalGroup.id]);
+
+  // "Durağa git" modunu aç/kapat (bağımsız yürüyüş rotası — yalnızca kullanıcı kapattığında temizlenir)
+  const toggleGoToStopMode = useCallback(() => {
+    if (goToStopMode) {
+      setGoToStopMode(false);
+      setWalkTarget(null);
+      setManualOrigin(null);
+      setPickingOrigin(false);
+      return;
+    }
+    setSelectedStation(null);
+    setSelectedMetroStation(null);
+    setSelectedRail(null);
+    setLayers((l) => ({ ...l, stops: true }));
+    setGoToStopMode(true);
+    if (!position && !manualOrigin) request();
+    if (selectedStop) {
+      setWalkTarget(selectedStop);
+    }
+  }, [goToStopMode, selectedStop, position, manualOrigin, request]);
+
+  // Hızlı erişim: Bölgesel grup sekmesi (Kirazpınar Otobüsleri)
+  const handleSelectRegionalGroup = useCallback(
+    (group: RegionalBusGroup) => {
+      resetAllTracking();
+      setActiveRegionalGroup(group);
+      setActiveQuickId(group.id);
+    },
+    [resetAllTracking],
+  );
+
+  // Hızlı erişim: Kullanıcının favori kısayolu seçildiğinde önceki modu temizle ve yeni seçimi aç
+  const handleSelectShortcut = useCallback(
+    async (s: FavoriteShortcut) => {
+      const keepGoTo = goToStopMode && s.kind === 'stop';
+      resetAllTracking();
+      setActiveQuickId(s.id);
+
+      if (s.kind === 'route') {
+        selectRoute(s.targetId);
+        return;
+      }
+
+      if (s.kind === 'stop') {
+        if (s.lat != null && s.lng != null) {
+          focusStop(
+            { id: s.targetId, name: s.targetName, lat: s.lat, lng: s.lng, inRegion: false, routeCodes: [] },
+            { clearExistingRoute: true, enableGoTo: keepGoTo, quickId: s.id },
+          );
+          return;
+        }
+        // Eski kayıtlarda lat/lng yoksa tekil durak API'sinden al
+        try {
+          const r = await fetch(`/api/stops/${encodeURIComponent(s.targetId)}/arrivals`);
+          if (r.ok) {
+            const env = await r.json();
+            const st = env?.data?.stop;
+            if (st && st.lat != null && st.lng != null) {
+              fav.updateShortcut(s.id, { lat: st.lat, lng: st.lng, targetName: st.name || s.targetName });
+              focusStop(
+                { id: st.id, name: st.name || s.targetName, lat: st.lat, lng: st.lng, inRegion: false, routeCodes: [] },
+                { clearExistingRoute: true, enableGoTo: keepGoTo, quickId: s.id },
+              );
+            }
+          }
+        } catch {}
+        return;
+      }
+
+      if (s.kind === 'rail') {
+        if (s.railNetwork === 'marmaray') {
+          const st = MARMARAY.stations.find((x) => x.id === s.targetId);
+          if (st) {
+            setLayers((l) => ({ ...l, marmaray: true }));
+            setSelectedStation(st);
+            setFocusTarget({ lat: st.lat, lng: st.lng, zoom: 15, key: `fav-m-${st.id}-${Date.now()}` });
+          }
+        } else if (s.railNetwork === 'metro') {
+          const st = METRO.stations.find((x) => x.id === s.targetId);
+          if (st) {
+            setLayers((l) => ({ ...l, metro: true }));
+            setSelectedMetroStation(st);
+            setFocusTarget({ lat: st.lat, lng: st.lng, zoom: 15, key: `fav-mt-${st.id}-${Date.now()}` });
+          }
+        } else if (s.railNetwork === 'akcaray') {
+          const st = AKCARAY.stations.find((x) => x.id === s.targetId);
+          if (st) {
+            setLayers((l) => ({ ...l, akcaray: true }));
+            setSelectedRail({ network: AKCARAY, station: st });
+            setFocusTarget({ lat: st.lat, lng: st.lng, zoom: 15, key: `fav-a-${st.id}-${Date.now()}` });
+          }
+        }
+      }
+    },
+    [goToStopMode, resetAllTracking, selectRoute, focusStop, fav],
+  );
+
+  // Arama çubuğundan seçim işleyici
+  const handleSearchSelect = useCallback(
+    (item: SearchResultItem) => {
+      setPanel(false);
+      if (item.kind === 'bus_route' || item.kind === 'akcaray_line') {
+        const code = item.routeCode ?? item.code ?? '';
+        setSelectedStop(null);
+        setStopArrivals([]);
+        setActiveQuickId(`route:${code}`);
+        selectRoute(code);
+        return;
+      }
+      if (item.kind === 'bus_stop' && item.stopId && item.lat != null && item.lng != null) {
+        focusStop(
+          {
+            id: item.stopId,
+            name: item.title,
+            lat: item.lat,
+            lng: item.lng,
+            inRegion: false,
+            routeCodes: item.routeCodes ?? [],
+          },
+          { clearExistingRoute: true, enableGoTo: goToStopMode, quickId: `stop:${item.stopId}` },
+        );
+        return;
+      }
+      if (item.kind === 'marmaray_station' && item.stationId) {
+        const st = MARMARAY.stations.find((s) => s.id === item.stationId);
+        if (st) {
+          resetAllTracking();
+          setLayers((l) => ({ ...l, marmaray: true }));
+          setSelectedStation(st);
+          setActiveQuickId(`rail:marmaray:${st.id}`);
+          setFocusTarget({ lat: st.lat, lng: st.lng, zoom: 15, key: `marmaray-${st.id}-${Date.now()}` });
+        }
+        return;
+      }
+      if (item.kind === 'metro_station' && item.stationId) {
+        const st = METRO.stations.find((s) => s.id === item.stationId);
+        if (st) {
+          resetAllTracking();
+          setLayers((l) => ({ ...l, metro: true }));
+          setSelectedMetroStation(st);
+          setActiveQuickId(`rail:metro:${st.id}`);
+          setFocusTarget({ lat: st.lat, lng: st.lng, zoom: 15, key: `metro-${st.id}-${Date.now()}` });
+        }
+        return;
+      }
+      if (item.kind === 'akcaray_station' && item.stationId) {
+        const st = AKCARAY.stations.find((s) => s.id === item.stationId);
+        if (st) {
+          resetAllTracking();
+          setLayers((l) => ({ ...l, akcaray: true }));
+          setSelectedRail({ network: AKCARAY, station: st });
+          setActiveQuickId(`rail:akcaray:${st.id}`);
+          setFocusTarget({ lat: st.lat, lng: st.lng, zoom: 15, key: `akcaray-${st.id}-${Date.now()}` });
+        }
+      }
+    },
+    [selectRoute, focusStop, goToStopMode, resetAllTracking],
+  );
+
+  // --- GÜZERGÂH ÇİZGİLERİ (BAĞIMSIZ KATMANLAR) ---
+  // 1) Seçili hat güzergâhı (`routeDetail`) ve yürüyüş rotası (`walk`) birbirinden bağımsızdır; ikisi aynı anda çizilebilir!
+  // 2) "Kirazpınar Otobüsleri" (varsayılan) ve yalnızca durak modlarında otobüs güzergâhı çizilmez.
+  const lines: MapLine[] = useMemo(() => {
+    const out: MapLine[] = [];
+    if (layers.routes && routeDetail) {
+      const dirs = selectedDirection
+        ? routeDetail.directions.filter((d) => d.direction === selectedDirection)
+        : routeDetail.directions;
+      for (const d of dirs) {
+        if (d.geometry && d.geometry.length > 1) {
+          out.push({
+            id: `route-${routeDetail.code}-${d.direction}`,
+            points: d.geometry,
+            color: routeDetail.operator.color,
+            weight: 5,
+            dashed: Boolean(d.geometryEstimated),
+            casing: true,
+          });
+        }
+      }
+    }
+    if (walk.status === 'ok') {
+      out.push({
+        id: 'walk',
+        points: walk.route.geometry,
+        color: '#2563EB',
+        weight: 4,
+        dashed: true,
+        casing: true,
+      });
+    }
+    return out;
+  }, [layers.routes, routeDetail, selectedDirection, walk]);
+
+  // --- DURAK İŞARETÇİLERİ ---
+  const mapStops: MapStop[] = useMemo(() => {
+    if (!layers.stops) return [];
+    const byId = new Map<string, MapStop>();
+    if (routeDetail && !/^T[123]$/i.test(routeDetail.code)) {
+      const dirs = selectedDirection
+        ? routeDetail.directions.filter((d) => d.direction === selectedDirection)
+        : routeDetail.directions;
+      for (const d of dirs) {
+        for (const s of d.stops) {
+          byId.set(s.id, {
+            id: s.id,
+            name: s.name,
+            lat: s.lat,
+            lng: s.lng,
+            selected: selectedStop?.id === s.id,
+            highlighted: true,
+            alwaysVisible: true,
+          });
+        }
+      }
+    } else if (viewport.visible) {
+      for (const s of viewportStops) {
+        byId.set(s.id, {
+          id: s.id,
+          name: s.name,
+          lat: s.lat,
+          lng: s.lng,
+          selected: selectedStop?.id === s.id,
+        });
+      }
+    }
+    if (selectedStop) {
+      byId.set(selectedStop.id, {
+        id: selectedStop.id,
+        name: selectedStop.name,
+        lat: selectedStop.lat,
+        lng: selectedStop.lng,
+        selected: true,
+        highlighted: true,
+        alwaysVisible: true,
+      });
+    }
+    return [...byId.values()];
+  }, [layers.stops, routeDetail, selectedDirection, viewport.visible, viewportStops, selectedStop]);
+
+  // --- CANLI OTOBÜS İŞARETÇİLERİ (busId üzerinden tekilleştirilmiş) ---
+  const mapBuses: MapBus[] = useMemo(() => {
+    if (!layers.buses) return [];
+    const byBusId = new Map<string, MapBus>();
+
+    // 1) Seçili hattın veya aktif bölgesel grubun (Kirazpınar Otobüsleri) canlı araçları
+    if (isLive && live.env?.data) {
+      for (const v of live.env.data) {
+        if (kinds.length && !kinds.includes(v.operator.kind)) continue;
+        byBusId.set(v.busId, {
+          id: v.busId,
+          code: v.displayRouteCode,
+          lat: v.position.lat,
+          lng: v.position.lng,
+          bearing: v.bearing,
+          color: v.operator.color,
+          direction: v.direction,
+          selected: selectedBusId === v.busId,
+          dimmed: Boolean(routeCode && selectedBusId && selectedBusId !== v.busId),
+          title: `${v.displayRouteCode}${v.plate ? ` · ${v.plate}` : ''}`,
+        });
+      }
+    }
+
+    // 2) Seçili durağa yaklaşan tüm hatların gerçek GPS konumları (aynı busId iki kez eklenmez)
+    if (selectedStop && stopArrivals.length > 0) {
+      for (const a of stopArrivals) {
+        if (!a.position || byBusId.has(a.busId)) continue;
+        if (kinds.length && !kinds.includes(a.operator.kind)) continue;
+        byBusId.set(a.busId, {
+          id: a.busId,
+          code: a.displayRouteCode,
+          lat: a.position.lat,
+          lng: a.position.lng,
+          bearing: a.bearing,
+          color: a.operator.color,
+          direction: a.direction,
+          selected: false,
+          dimmed: false,
+          title: `${a.displayRouteCode} · ${a.headSign}${a.etaMinutes != null ? ` · ${a.etaMinutes} dk` : ''}`,
+        });
+      }
+    }
+
+    return [...byBusId.values()];
+  }, [layers.buses, isLive, live.env, kinds, selectedBusId, routeCode, selectedStop, stopArrivals]);
+
+  const marmarayLayer: MarmarayLayerData = useMemo(
+    () => ({
+      lines: MARMARAY.lines,
+      stations: MARMARAY.stations,
+      visible: layers.marmaray,
+      selectedStationId: selectedStation?.id ?? null,
+    }),
+    [layers.marmaray, selectedStation?.id],
+  );
+
+  const metroLayer: MetroLayerData = useMemo(
+    () => ({
+      lines: METRO.lines,
+      stations: METRO.stations,
+      visible: layers.metro,
+      selectedStationId: selectedMetroStation?.id ?? null,
+    }),
+    [layers.metro, selectedMetroStation?.id],
+  );
+
+  const railNetworks: RailNetworkLayer[] = useMemo(
+    () => [
+      {
+        network: AKCARAY,
+        visible: layers.akcaray,
+        selectedStationId: selectedRail?.network.id === AKCARAY.id ? selectedRail.station.id : null,
+      },
+    ],
+    [layers.akcaray, selectedRail],
+  );
+
+  const fitKey = routeDetail ? `route-${routeDetail.code}-${selectedDirection ?? 'all'}` : undefined;
+  const fitPoints = useMemo<[number, number][]>(() => {
+    if (!routeDetail) return [];
+    const dirs = selectedDirection
+      ? routeDetail.directions.filter((d) => d.direction === selectedDirection)
+      : routeDetail.directions;
+    return dirs.flatMap((d) => d.geometry ?? d.stops.map((s) => [s.lat, s.lng] as [number, number]));
+  }, [routeDetail, selectedDirection]);
+
+  const missingGeometry = routeDetail && routeDetail.directions.length > 0 && routeDetail.directions.every((d) => !d.geometry);
+
+  const activeRouteDir = useMemo(() => {
+    if (!routeDetail?.directions.length) return null;
+    return routeDetail.directions.find((d) => d.direction === selectedDirection) ?? routeDetail.directions[0];
+  }, [routeDetail, selectedDirection]);
+
+  const toggleRouteDirection = useCallback(() => {
+    if (!routeDetail || routeDetail.directions.length < 2) return;
+    const curIdx = routeDetail.directions.findIndex((d) => d.direction === selectedDirection);
+    const nextDir = routeDetail.directions[(curIdx + 1) % routeDetail.directions.length];
+    if (nextDir) {
+      setSelectedDirection(nextDir.direction);
+      setSelectedBusId(null);
+    }
+  }, [routeDetail, selectedDirection]);
+
+  return (
+    <div className="relative h-[calc(100dvh-65px-68px-env(safe-area-inset-bottom))] min-h-[440px] overflow-hidden">
+      <TransitMap
+        className="h-full w-full"
+        center={DEFAULT_REGION.center}
+        zoom={14}
+        stopMinZoom={interaction.stopMinZoom}
+        stops={mapStops}
+        buses={mapBuses}
+        lines={lines}
+        marmaray={marmarayLayer}
+        metro={metroLayer}
+        railNetworks={railNetworks}
+        businesses={layers.biz ? businesses : []}
+        user={position}
+        manualOrigin={manualOrigin}
+        pickingOrigin={pickingOrigin}
+        fitKey={fitKey}
+        fitPoints={fitPoints}
+        focusTarget={focusTarget}
+        showBaseSwitcher={true}
+        onStopClick={handleStopClick}
+        onBusClick={(b) => {
+          setActiveQuickId(`route:${b.code}`);
+          selectRoute(b.code, b.direction, b.id);
+        }}
+        onMarmarayStationClick={(st) => {
+          setSelectedStop(null);
+          setStopArrivals([]);
+          setSelectedMetroStation(null);
+          setSelectedRail(null);
+          setSelectedStation(st);
+        }}
+        onMetroStationClick={(st) => {
+          setSelectedStop(null);
+          setStopArrivals([]);
+          setSelectedStation(null);
+          setSelectedRail(null);
+          setSelectedMetroStation(st);
+        }}
+        onRailStationClick={(network, station) => {
+          setSelectedStop(null);
+          setStopArrivals([]);
+          setSelectedStation(null);
+          setSelectedMetroStation(null);
+          setSelectedRail({ network, station });
+        }}
+        onMapClick={(latlng) => {
+          if (pickingOrigin) {
+            setManualOrigin(latlng);
+            setPickingOrigin(false);
+            return;
+          }
+          setSelectedStation(null);
+          setSelectedMetroStation(null);
+          setSelectedRail(null);
+          setSelectedBusId(null);
+        }}
+        onBoundsChange={viewport.onBoundsChange}
+        onLocate={request}
+      />
+
+      {/* Üst bölüm: Genel arama çubuğu + Hızlı erişim çubuğu + aktif mod özetleri */}
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-[650] space-y-1.5 p-2.5 pr-14">
+        <div className="flex items-start gap-1.5">
+          <div className="min-w-0 flex-1">
+            <SearchBar onSelect={handleSearchSelect} />
+          </div>
+          <button
+            className={`pointer-events-auto grid size-[42px] shrink-0 place-items-center rounded-2xl border shadow-xs ${
+              panel ? 'border-brand bg-brand text-white' : 'border-line bg-white text-brand'
+            }`}
+            onClick={() => setPanel((p) => !p)}
+            aria-label="Filtreler ve katmanlar"
+            aria-expanded={panel}
+          >
+            {panel ? <X size={18} /> : <SlidersHorizontal size={18} />}
+          </button>
+        </div>
+
+        {/* Yatay kaydırılabilir hızlı erişim çubuğu (Kirazpınar Otobüsleri + Durağa git + Favori kısayollar + Ekle) */}
+        <QuickAccessBar
+          activeId={activeQuickId}
+          goToStopMode={goToStopMode}
+          shortcuts={fav.shortcuts}
+          onSelectRegionalGroup={handleSelectRegionalGroup}
+          onSelectShortcut={handleSelectShortcut}
+          onToggleGoToStop={toggleGoToStopMode}
+          onOpenAddModal={() => setShortcutModal('add')}
+          onOpenManageModal={() => setShortcutModal('manage')}
+        />
+
+        {/* Durağa git yönlendirme çubuğu (henüz durak seçilmediyse veya manuel başlangıç bekleniyorsa) */}
+        {goToStopMode && (!selectedStop || pickingOrigin) && (
+          <div className="pointer-events-auto card flex items-center gap-2 border-blue-200 bg-blue-50/95 px-3 py-2 text-xs text-blue-950 shadow-xs">
+            <Footprints size={15} className="shrink-0 text-blue-700" />
+            <p className="min-w-0 flex-1 leading-snug">
+              {pickingOrigin
+                ? 'Başlangıç konumunuzu belirlemek için haritada bulunduğunuz noktaya dokunun.'
+                : 'Ulaşmak istediğiniz otobüs durağını haritadan, aramadan veya favorilerden seçin.'}
+            </p>
+            <button
+              type="button"
+              onClick={() => {
+                if (pickingOrigin) setPickingOrigin(false);
+                else toggleGoToStopMode();
+              }}
+              aria-label="Kapat"
+              className="grid size-6 shrink-0 place-items-center rounded-full text-blue-700 hover:bg-blue-100"
+            >
+              <X size={14} />
+            </button>
+          </div>
+        )}
+
+        {/* Kompakt seçili hat bilgi paneli (Yön değiştir + Sefer saatleri kontrolleriyle) */}
+        {routeDetail ? (
+          <div className="pointer-events-auto card space-y-2 px-3 py-2 shadow-sm">
+            <div className="flex items-center gap-2">
+              <RouteBadge code={routeDetail.code} operator={routeDetail.operator} size="sm" />
+              <div className="min-w-0 flex-1">
+                <p className="truncate text-xs font-bold text-ink">
+                  {activeRouteDir?.headSign
+                    ? formatDirectionHeading(activeRouteDir.headSign)
+                    : routeDetail.name || `${routeDetail.code} Hattı`}
+                </p>
+                <p className="truncate text-[11px] text-muted">
+                  {isLive ? `${live.env?.data?.length ?? 0} canlı araç` : 'Canlı araç verisi yok'}
+                  {activeRouteDir ? ` · ${activeRouteDir.stops.length} durak` : ''}
+                  {missingGeometry && ' · Güzergâh yok'}
+                </p>
+              </div>
+              {routeDetail.directions.length > 1 && (
+                <button
+                  type="button"
+                  onClick={toggleRouteDirection}
+                  aria-label="Yön değiştir"
+                  title="Yön değiştir"
+                  className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-line bg-white px-2.5 text-[11px] font-semibold text-ink hover:bg-mint hover:text-brand"
+                >
+                  <ArrowLeftRight size={13} />
+                  <span className="hidden sm:inline">Yön değiştir</span>
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() => {
+                  setRouteScheduleOpen((v) => {
+                    const next = !v;
+                    if (next) {
+                      setSelectedStop(null);
+                      setStopArrivals([]);
+                    }
+                    return next;
+                  });
+                }}
+                aria-label="Sefer saatleri"
+                title="Sefer saatleri"
+                aria-expanded={routeScheduleOpen}
+                style={
+                  routeScheduleOpen
+                    ? { background: routeDetail.operator.color, borderColor: routeDetail.operator.color, color: '#FFFFFF' }
+                    : { borderColor: `${routeDetail.operator.color}55`, color: routeDetail.operator.color }
+                }
+                className="inline-flex h-8 shrink-0 items-center gap-1 rounded-full border bg-white px-2.5 text-[11px] font-semibold transition-colors hover:opacity-90"
+              >
+                <Clock size={13} />
+                <span className="hidden sm:inline">Sefer saatleri</span>
+              </button>
+              <Link href={`/hatlar/${encodeURIComponent(routeDetail.code)}`} className="hidden shrink-0 text-xs font-semibold text-brand md:inline">
+                Detay
+              </Link>
+              <button
+                type="button"
+                onClick={clearRoute}
+                aria-label="Hat seçimini kapat"
+                className="grid size-7 shrink-0 place-items-center rounded-full text-muted hover:bg-page hover:text-ink"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          </div>
+        ) : liveUrl && !selectedStop ? (
+          <div className="pointer-events-auto inline-flex">
+            <div className="rounded-full border border-line bg-white/95 px-2.5 py-0.5 shadow-xs">
+              <LiveStatus env={live.env} loading={live.loading} clientError={live.clientError} onRefresh={live.refresh} />
+            </div>
+          </div>
+        ) : null}
+
+        {/* Detaylı filtre ve katman paneli */}
+        {panel && (
+          <div className="pointer-events-auto card max-h-[55dvh] space-y-3 overflow-y-auto p-3 text-sm shadow-md">
+            <div>
+              <p className="mb-1.5 text-xs font-semibold text-muted">Görüntüleme katmanları</p>
+              <div className="flex flex-wrap gap-1.5">
+                {(
+                  [
+                    ['buses', 'Canlı otobüsler', Bus, 'bg-brand border-brand'],
+                    ['stops', 'Duraklar', MapPin, 'bg-brand border-brand'],
+                    ['routes', 'Güzergâhlar', Route, 'bg-brand border-brand'],
+                    ['akcaray', 'Akçaray', TramFront, 'bg-akcaray border-akcaray'],
+                    ['marmaray', 'Marmaray', TrainFront, 'bg-marmaray border-marmaray'],
+                    ['metro', 'Gebze–Darıca Metrosu', Construction, 'bg-metro border-metro'],
+                    ['biz', 'İşletmeler', Store, 'bg-brand border-brand'],
+                  ] as const
+                ).map(([k, label, Icon, activeCls]) => (
+                  <button
+                    key={k}
+                    onClick={() => setLayers((l) => ({ ...l, [k]: !l[k] }))}
+                    className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                      layers[k] ? `${activeCls} text-white` : 'border-line bg-white text-ink'
+                    }`}
+                  >
+                    <Icon size={13} /> {label}
+                  </button>
+                ))}
+              </div>
+              {layers.stops && !routeDetail && !viewport.visible && (
+                <p className="mt-1 text-[11px] text-muted">Duraklar zoom {interaction.stopMinZoom} ve üzerinde görünür.</p>
+              )}
+              {layers.biz && !businesses.length && <p className="mt-1 text-[11px] text-muted">Henüz kayıtlı işletme yok.</p>}
+            </div>
+
+            <div>
+              <p className="mb-1.5 text-xs font-semibold text-muted">İşletme türü</p>
+              <div className="flex flex-wrap gap-1.5">
+                {KINDS.map((k) => (
+                  <button
+                    key={k.id}
+                    onClick={() => setKinds((p) => (p.includes(k.id) ? p.filter((x) => x !== k.id) : [...p, k.id]))}
+                    className={`rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                      kinds.includes(k.id) ? 'border-brand bg-brand text-white' : 'border-line bg-white text-ink'
+                    }`}
+                  >
+                    {k.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div>
+              <label className="mb-1 block text-xs font-semibold text-muted" htmlFor="route-sel">
+                Hızlı hat seçimi
+              </label>
+              <select
+                id="route-sel"
+                value={routeCode}
+                onChange={(e) => {
+                  if (e.target.value) {
+                    setActiveQuickId(`route:${e.target.value}`);
+                    selectRoute(e.target.value);
+                  } else {
+                    clearRoute();
+                  }
+                }}
+                className="w-full rounded-lg border border-line bg-white px-2.5 py-2 text-xs"
+              >
+                <option value="">Tümü ({activeRegionalGroup.label})</option>
+                {routes.map((r) => (
+                  <option key={r.code} value={r.code}>
+                    {r.code}
+                    {r.name ? ` — ${r.name}` : r.source === 'announced' ? ' — (duyuruldu)' : ''}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="border-t border-line pt-2">
+              <OperatorLegend />
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Ayrı, dar ve dikey Sefer Saatleri penceresi (haritayı kapatmaz; mobilde <=%75, masaüstünde 320px) */}
+      {routeDetail && routeScheduleOpen && (
+        <div className="pointer-events-none absolute bottom-2 left-2 top-[158px] z-[645] flex">
+          <SchedulePanel
+            routeCode={routeDetail.code}
+            accentColor={routeDetail.operator.color}
+            initialDirection={selectedDirection}
+            onDirectionChange={(dir) => {
+              setSelectedDirection(dir);
+              setSelectedBusId(null);
+            }}
+            onClose={() => setRouteScheduleOpen(false)}
+            className="max-h-full w-[74vw] max-w-[320px] md:w-[320px]"
+          />
+        </div>
+      )}
+
+      {/* Sol taraftan açılan kompakt seçili durak paneli (hat seçilse bile açık kalır!) */}
+      {selectedStop && (
+        <div
+          className={`pointer-events-none absolute bottom-2 left-2 z-[640] flex ${
+            routeDetail ? 'top-[158px]' : 'top-[104px]'
+          }`}
+        >
+          <StopDrawer
+            key={selectedStop.id}
+            stop={selectedStop}
+            onClose={closeStopDrawer}
+            onArrivalsChange={setStopArrivals}
+            goToMode={goToStopMode}
+            walkState={walk}
+            walkOrigin={walkOrigin}
+            walkOriginKind={walkOriginKind}
+            pickingOrigin={pickingOrigin}
+            onToggleGoToMode={toggleGoToStopMode}
+            onStartPickOrigin={() => setPickingOrigin((p) => !p)}
+            onUseGpsOrigin={() => {
+              setManualOrigin(null);
+              setPickingOrigin(false);
+              if (!position) request();
+            }}
+            onSelectRoute={(code, dir) => {
+              setActiveQuickId(`route:${code}`);
+              selectRoute(code, dir);
+            }}
+          />
+        </div>
+      )}
+
+      {/* Alt alan: Yürüyüş rotası (yalnızca istasyon yürüyüşünde) + Raylı sistem istasyon kartları / Renk açıklaması */}
+      <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[600] space-y-2 p-3 pr-16">
+        {walkTarget && !selectedStop && (
+          <div className="pointer-events-auto card flex items-center gap-2 px-3 py-2 text-xs">
+            <Footprints size={15} className="shrink-0 text-brand" />
+            <div className="min-w-0 flex-1">
+              {!walkOrigin ? (
+                <span>Yürüyüş rotası için konum izni gerekiyor.</span>
+              ) : walk.status === 'ok' ? (
+                <span>
+                  <b>{walkTarget.name}</b>: <b>{Math.max(1, Math.round(walk.route.durationSeconds / 60))} dk</b> ·{' '}
+                  {formatDistance(walk.route.distanceMeters)}
+                </span>
+              ) : walk.status === 'loading' ? (
+                <span>Yürüyüş rotası hesaplanıyor…</span>
+              ) : walk.status === 'error' ? (
+                <span className="text-danger">
+                  {walk.message}{' '}
+                  <a
+                    href={osmDirectionsUrl(walkOrigin, walkTarget)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-0.5 font-semibold text-brand underline"
+                  >
+                    <Navigation size={11} /> OSM’de aç
+                  </a>
+                </span>
+              ) : null}
+            </div>
+            <button onClick={() => setWalkTarget(null)} aria-label="Yürüyüş rotasını kapat" className="text-muted">
+              <X size={15} />
+            </button>
+          </div>
+        )}
+
+        {!selectedStop && selectedRail ? (
+          <RailStationCard
+            network={selectedRail.network}
+            station={selectedRail.station}
+            onClose={() => setSelectedRail(null)}
+            onWalkToStation={() => {
+              if (!position) request();
+              setWalkTarget(selectedRail.station);
+            }}
+            onSelectBusStop={(stopId) => {
+              const nb = selectedRail.station.nearbyBusStops.find((x) => x.id === stopId);
+              const fallback = nb
+                ? { id: nb.id, name: nb.name, lat: selectedRail.station.lat, lng: selectedRail.station.lng, inRegion: false, routeCodes: nb.routeCodes }
+                : null;
+              setSelectedRail(null);
+              const found = stopLookup.get(stopId) ?? fallback;
+              if (found) setSelectedStop(found);
+            }}
+          />
+        ) : !selectedStop && selectedMetroStation ? (
+          <MetroStationCard
+            station={selectedMetroStation}
+            lineName={METRO.name}
+            lengthKm={METRO.lengthKm}
+            stationCount={METRO.stationCount}
+            onClose={() => setSelectedMetroStation(null)}
+            onSelectBusStop={(stopId) => {
+              const nb = selectedMetroStation.nearbyBusStops.find((x) => x.id === stopId);
+              const fallback = nb
+                ? { id: nb.id, name: nb.name, lat: selectedMetroStation.lat, lng: selectedMetroStation.lng, inRegion: false, routeCodes: nb.routeCodes }
+                : null;
+              setSelectedMetroStation(null);
+              const found = stopLookup.get(stopId) ?? fallback;
+              if (found) setSelectedStop(found);
+            }}
+          />
+        ) : !selectedStop && selectedStation ? (
+          <StationInfoCard
+            station={selectedStation}
+            onClose={() => setSelectedStation(null)}
+            onWalkToStation={() => {
+              if (!position) request();
+              setWalkTarget(selectedStation);
+            }}
+            onSelectBusStop={(st) => {
+              // Yakındaki otobüs durağına geç: canlı otobüsler gösterilir, güzergâh otomatik çizilmez
+              focusStop(
+                { id: st.id, name: st.name, lat: st.lat, lng: st.lng, inRegion: false, routeCodes: st.routeCodes },
+                { clearExistingRoute: true, quickId: `stop:${st.id}` },
+              );
+            }}
+          />
+        ) : !selectedStop ? (
+          <div className="pointer-events-auto inline-flex rounded-xl border border-line bg-white/95 px-2.5 py-1.5 shadow-xs">
+            <OperatorLegend />
+          </div>
+        ) : null}
+      </div>
+
+      {/* Kısayol ekleme / düzenleme modalı */}
+      {shortcutModal && (
+        <ShortcutModal
+          initialTab={shortcutModal}
+          shortcuts={fav.shortcuts}
+          onSave={fav.upsertShortcut}
+          onUpdate={fav.updateShortcut}
+          onRemove={fav.removeShortcut}
+          onMove={fav.moveShortcut}
+          onClose={() => setShortcutModal(null)}
+        />
+      )}
+    </div>
+  );
+}

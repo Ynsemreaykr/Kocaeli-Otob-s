@@ -1,0 +1,8 @@
+{
+  "name": "Kirazpınar",
+  "description": "Gebze / Kirazpınar Mahallesi için başlangıç sınırı (yaklaşık). Değiştirdikten sonra `npm run gtfs` çalıştırın.",
+  "center": { "lat": 40.8215, "lng": 29.4665 },
+  "bbox": { "south": 40.8100, "north": 40.8340, "west": 29.4500, "east": 29.4880 },
+  "defaultStopId": "60863",
+  "extraStopIds": ["60512", "60863"]
+}

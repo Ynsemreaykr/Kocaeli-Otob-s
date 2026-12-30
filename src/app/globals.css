@@ -1,0 +1,211 @@
+@import "tailwindcss";
+@import "leaflet/dist/leaflet.css";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+@theme {
+  --color-brand: #064E3B;
+  --color-koop: #006633;
+  --color-up: #1EA9BD;
+  --color-marmaray: #7C3AED;
+  --color-metro: #BE185D;
+  --color-akcaray: #EA580C;
+  --color-mint: #E8F5EC;
+  --color-page: #F8FAF9;
+  --color-card: #FFFFFF;
+  --color-ink: #17211C;
+  --color-sponsor: #D97706;
+  --color-danger: #DC2626;
+  --color-line: #E3EAE6;
+  --color-muted: #5B6B63;
+  --font-sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+}
+
+html, body { background: var(--color-page); color: var(--color-ink); }
+body { -webkit-tap-highlight-color: transparent; }
+
+.card { background: var(--color-card); border: 1px solid var(--color-line); border-radius: 16px; }
+.pb-nav { padding-bottom: calc(76px + env(safe-area-inset-bottom)); }
+
+/* Canlı otobüs işaretçileri */
+.kz-bus { display: flex; align-items: center; justify-content: center; position: relative; transition: opacity 150ms ease, transform 150ms ease; cursor: pointer; }
+.kz-bus--dim { opacity: 0.35; }
+.kz-bus--selected .kz-bus__label { box-shadow: 0 0 0 3px #064E3B, 0 2px 6px rgba(0, 0, 0, .35); transform: scale(1.08); }
+.kz-bus__label { color: #fff; font: 700 11px/1 var(--font-sans); padding: 4px 6px; border-radius: 8px; border: 2px solid #fff; white-space: nowrap; box-shadow: 0 1px 3px rgba(0, 0, 0, .3); }
+.kz-bus__arrow { position: absolute; inset: -11px; pointer-events: none; }
+
+/* Görünmez dokunma/tıklama alanı (masaüstü 24x24, mobil 44x44) — görsel sembolü güzergâh merkezinde hizalar */
+.kz-hit-wrap,
+.kz-station-hit {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  background: transparent;
+}
+
+/* Otobüs durakları: koyu yeşil kenarlıklı kare durak sembolü (masaüstü 12px, mobil 14px) */
+.kz-stop {
+  width: var(--kz-stop-size, 12px);
+  height: var(--kz-stop-size, 12px);
+  border-radius: 3px;
+  background: #FFFFFF;
+  border: 2.5px solid var(--color-brand);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .22);
+  transition: opacity 150ms ease, transform 150ms ease;
+  pointer-events: none;
+}
+.kz-stop--dim { opacity: 0.3; border-color: #6B7280; }
+.kz-stop--route {
+  width: calc(var(--kz-stop-size, 12px) + 2px);
+  height: calc(var(--kz-stop-size, 12px) + 2px);
+  border-radius: 3px;
+  background: #FFFFFF;
+  border: 2.5px solid var(--color-brand);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, .3);
+}
+.kz-stop--selected {
+  width: calc(var(--kz-stop-size, 12px) + 6px);
+  height: calc(var(--kz-stop-size, 12px) + 6px);
+  border-radius: 4px;
+  background: var(--color-brand);
+  border: 2.5px solid #FFFFFF;
+  box-shadow: 0 0 0 2px var(--color-brand), 0 2px 6px rgba(0, 0, 0, .3);
+}
+
+/* Marmaray istasyonları: uzak zoom mor nokta, yakın zoom mor dairesel tren sembolü */
+.kz-marmaray-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  background: #7C3AED;
+  border: 1.5px solid #FFFFFF;
+  box-shadow: 0 1px 3px rgba(124, 58, 237, 0.45);
+  pointer-events: none;
+}
+.kz-marmaray-badge {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #7C3AED;
+  border: 1.5px solid #FFFFFF;
+  box-shadow: 0 1px 4px rgba(124, 58, 237, 0.5);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #FFFFFF;
+  pointer-events: none;
+}
+.kz-marmaray-dot--selected {
+  transform: scale(1.22);
+  box-shadow: 0 0 0 2px #7C3AED, 0 2px 5px rgba(124, 58, 237, 0.45);
+}
+.kz-marmaray-tip {
+  background: rgba(255, 255, 255, 0.94);
+  border: 1px solid rgba(124, 58, 237, 0.35);
+  color: #4C1D95;
+  font: 600 11px/1.15 var(--font-sans);
+  padding: 2px 6px;
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+.kz-marmaray-tip::before { display: none; }
+
+/* Gebze–Darıca Metrosu (yapım aşamasında): uzak zoom pembe halka, yakın zoom pembe kenarlıklı M sembolü */
+.kz-metro-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  background: #FFFFFF;
+  border: 2px solid #BE185D;
+  box-shadow: 0 1px 3px rgba(190, 24, 93, 0.35);
+  pointer-events: none;
+}
+.kz-metro-badge {
+  width: 18px;
+  height: 18px;
+  border-radius: 9999px;
+  background: #FFFFFF;
+  border: 2px solid #BE185D;
+  box-shadow: 0 1px 4px rgba(190, 24, 93, 0.4);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #BE185D;
+  font: 800 10px/1 var(--font-sans);
+  pointer-events: none;
+}
+.kz-metro-dot--selected {
+  transform: scale(1.2);
+  box-shadow: 0 0 0 2px rgba(190, 24, 93, 0.35), 0 2px 5px rgba(190, 24, 93, 0.4);
+}
+/* Aktarma istasyonları (TCDD Gar — Metro ↔ Marmaray, Akçaray aktarmaları vb.) */
+.kz-metro-transfer {
+  width: 20px;
+  height: 20px;
+  border-radius: 9999px;
+  background: #FFFFFF;
+  border: 2px solid #BE185D;
+  box-shadow: 0 0 0 2px #7C3AED, 0 2px 6px rgba(0, 0, 0, 0.28);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #BE185D;
+  font: 800 10px/1 var(--font-sans);
+  pointer-events: none;
+}
+.kz-metro-transfer--selected { transform: scale(1.15); }
+.kz-metro-tip {
+  background: rgba(255, 255, 255, 0.95);
+  border: 1px solid rgba(190, 24, 93, 0.35);
+  color: #831843;
+  font: 600 11px/1.15 var(--font-sans);
+  padding: 2px 6px;
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+.kz-metro-tip::before { display: none; }
+
+/* Akçaray ve diğer raylı sistem istasyonları: uzak zoom turuncu nokta, yakın zoom turuncu tramvay sembolü */
+.kz-rail-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 9999px;
+  border: 1.5px solid #FFFFFF;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+}
+.kz-rail-badge {
+  width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  border: 1.5px solid #FFFFFF;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #FFFFFF;
+  pointer-events: none;
+}
+.kz-rail-dot--selected {
+  transform: scale(1.22);
+  box-shadow: 0 0 0 2px rgba(234, 88, 12, 0.45), 0 2px 5px rgba(0, 0, 0, 0.35);
+}
+.kz-rail-tip {
+  background: rgba(255, 255, 255, 0.96);
+  border: 1px solid rgba(234, 88, 12, 0.35);
+  color: #7C2D12;
+  font: 600 11px/1.15 var(--font-sans);
+  padding: 2px 6px;
+  border-radius: 6px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12);
+}
+.kz-rail-tip::before { display: none; }
+
+.kz-user { width: 16px; height: 16px; border-radius: 50%; background: #2563EB; border: 3px solid #fff; box-shadow: 0 0 0 2px rgba(37, 99, 235, .35); }
+.kz-biz { width: 18px; height: 18px; border-radius: 50%; background: var(--color-sponsor); border: 3px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, .25); }
+.leaflet-container { font-family: var(--font-sans); background: #EEF2EF; }
+.leaflet-control-attribution { font-size: 10px; }
+.maplibregl-canvas { outline: none; }
