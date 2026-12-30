@@ -2,7 +2,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { ArrowLeftRight, Bus, Clock, Construction, Footprints, MapPin, Navigation, Route, SlidersHorizontal, Store, TrainFront, TramFront, X } from 'lucide-react';
+import { ArrowLeftRight, Bus, Clock, Construction, Footprints, Info, MapPin, Navigation, Route, SlidersHorizontal, Store, TrainFront, TramFront, X } from 'lucide-react';
 import type { Arrival, Business, LatLng, OperatorKind, RouteDetail, RouteSummary, Stop, Vehicle } from '@/lib/types';
 import type { RailNetwork, RailStation } from '@/lib/rail';
 import type { SearchResultItem } from '@/app/api/search/route';
@@ -105,6 +105,8 @@ export function MapView() {
   const [routes, setRoutes] = useState<RouteSummary[]>([]);
   const [routeDetail, setRouteDetail] = useState<RouteDetail | null>(null);
   const [routeScheduleOpen, setRouteScheduleOpen] = useState(false);
+  /** Canlı otobüse tıklandığında otomatik zoom out (fitBounds) yapılmasın; yalnızca arama/favori seçiminde sığdır. */
+  const [autoFitRoute, setAutoFitRoute] = useState(true);
 
   // --- BAĞIMSIZ STATE 2: Durak odaklı takip ---
   const [selectedStop, setSelectedStop] = useState<Stop | null>(null);
@@ -122,8 +124,20 @@ export function MapView() {
   const [selectedRail, setSelectedRail] = useState<{ network: RailNetwork; station: RailStation } | null>(null);
   const [focusTarget, setFocusTarget] = useState<{ lat: number; lng: number; zoom?: number; key: string } | null>(null);
 
-  // Kısayol ekleme / düzenleme modalı
+  // Kısayol ekleme / düzenleme modalı, harita sembol bilgi penceresi ve tam ekran (üst menü + arama gizleme)
   const [shortcutModal, setShortcutModal] = useState<'add' | 'manage' | null>(null);
+  const [legendOpen, setLegendOpen] = useState(false);
+  const [chromeHidden, setChromeHidden] = useState(false);
+
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent('kz-chrome-toggle', { detail: { hidden: chromeHidden } }));
+  }, [chromeHidden]);
+
+  useEffect(() => {
+    return () => {
+      window.dispatchEvent(new CustomEvent('kz-chrome-toggle', { detail: { hidden: false } }));
+    };
+  }, []);
 
   const viewport = useViewportStops(interaction.stopMinZoom);
   const viewportStops = viewport.stops;
@@ -170,16 +184,20 @@ export function MapView() {
   }, []);
 
   // Hat seçimi: yürüyüş rotası (`goToStopMode`/`walkTarget`) ve açık durak paneli (`selectedStop`) BAĞIMSIZ olarak korunur!
-  const selectRoute = useCallback((code: string, direction?: string | null, busId?: string | null) => {
-    setSelectedStation(null);
-    setSelectedMetroStation(null);
-    setSelectedRail(null);
-    setPickingOrigin(false);
-    setRouteCode(code);
-    setRouteScheduleOpen(false);
-    setSelectedDirection(direction ?? null);
-    setSelectedBusId(busId ?? null);
-  }, []);
+  const selectRoute = useCallback(
+    (code: string, direction?: string | null, busId?: string | null, opts?: { fit?: boolean }) => {
+      setSelectedStation(null);
+      setSelectedMetroStation(null);
+      setSelectedRail(null);
+      setPickingOrigin(false);
+      setAutoFitRoute(opts?.fit ?? true);
+      setRouteCode(code);
+      setRouteScheduleOpen(false);
+      setSelectedDirection(direction ?? null);
+      setSelectedBusId(busId ?? null);
+    },
+    [],
+  );
 
   const clearRoute = useCallback(() => {
     setRouteCode('');
@@ -656,7 +674,7 @@ export function MapView() {
     [layers.akcaray, selectedRail],
   );
 
-  const fitKey = routeDetail ? `route-${routeDetail.code}-${selectedDirection ?? 'all'}` : undefined;
+  const fitKey = routeDetail && autoFitRoute ? `route-${routeDetail.code}-${selectedDirection ?? 'all'}` : undefined;
   const fitPoints = useMemo<[number, number][]>(() => {
     if (!routeDetail) return [];
     const dirs = selectedDirection
@@ -683,7 +701,13 @@ export function MapView() {
   }, [routeDetail, selectedDirection]);
 
   return (
-    <div className="relative h-[calc(100dvh-65px-68px-env(safe-area-inset-bottom))] min-h-[440px] overflow-hidden">
+    <div
+      className={`relative min-h-[440px] overflow-hidden ${
+        chromeHidden
+          ? 'h-[calc(100dvh-68px-env(safe-area-inset-bottom))]'
+          : 'h-[calc(100dvh-65px-68px-env(safe-area-inset-bottom))]'
+      }`}
+    >
       <TransitMap
         className="h-full w-full"
         center={DEFAULT_REGION.center}
@@ -706,7 +730,8 @@ export function MapView() {
         onStopClick={handleStopClick}
         onBusClick={(b) => {
           setActiveQuickId(`route:${b.code}`);
-          selectRoute(b.code, b.direction, b.id);
+          // Canlı otobüse tıklandığında mevcut zoom korunur (otomatik zoom out yapılmaz)
+          selectRoute(b.code, b.direction, b.id, { fit: false });
         }}
         onMarmarayStationClick={(st) => {
           setSelectedStop(null);
@@ -735,17 +760,25 @@ export function MapView() {
             setPickingOrigin(false);
             return;
           }
-          setSelectedStation(null);
-          setSelectedMetroStation(null);
-          setSelectedRail(null);
+          if (selectedStation || selectedMetroStation || selectedRail || panel) {
+            setSelectedStation(null);
+            setSelectedMetroStation(null);
+            setSelectedRail(null);
+            setPanel(false);
+            setSelectedBusId(null);
+            return;
+          }
           setSelectedBusId(null);
+          // Boş harita alanına tek tık: üst başlık (bildirim çubuğu) ve hat/durak arama çubuğunu gizle / göster
+          setChromeHidden((h) => !h);
         }}
         onBoundsChange={viewport.onBoundsChange}
         onLocate={request}
       />
 
-      {/* Üst bölüm: Genel arama çubuğu + Hızlı erişim çubuğu + aktif mod özetleri */}
-      <div className="pointer-events-none absolute inset-x-0 top-0 z-[650] space-y-1.5 p-2.5 pr-14">
+      {/* Üst bölüm: Genel arama çubuğu + Hızlı erişim çubuğu + aktif mod özetleri (boş tıklamada gizlenir) */}
+      {!chromeHidden && (
+        <div className="pointer-events-none absolute inset-x-0 top-0 z-[650] space-y-1.5 p-2.5 pr-14">
         <div className="flex items-start gap-1.5">
           <div className="min-w-0 flex-1">
             <SearchBar onSelect={handleSearchSelect} />
@@ -955,11 +988,16 @@ export function MapView() {
             </div>
           </div>
         )}
-      </div>
+        </div>
+      )}
 
       {/* Ayrı, dar ve dikey Sefer Saatleri penceresi (haritayı kapatmaz; mobilde <=%75, masaüstünde 320px) */}
       {routeDetail && routeScheduleOpen && (
-        <div className="pointer-events-none absolute bottom-2 left-2 top-[158px] z-[645] flex">
+        <div
+          className={`pointer-events-none absolute bottom-2 left-2 z-[645] flex ${
+            chromeHidden ? 'top-2.5' : 'top-[158px]'
+          }`}
+        >
           <SchedulePanel
             routeCode={routeDetail.code}
             accentColor={routeDetail.operator.color}
@@ -978,7 +1016,7 @@ export function MapView() {
       {selectedStop && (
         <div
           className={`pointer-events-none absolute bottom-2 left-2 z-[640] flex ${
-            routeDetail ? 'top-[158px]' : 'top-[104px]'
+            chromeHidden ? 'top-2.5' : routeDetail ? 'top-[158px]' : 'top-[104px]'
           }`}
         >
           <StopDrawer
@@ -1094,11 +1132,100 @@ export function MapView() {
             }}
           />
         ) : !selectedStop ? (
-          <div className="pointer-events-auto inline-flex rounded-xl border border-line bg-white/95 px-2.5 py-1.5 shadow-xs">
-            <OperatorLegend />
-          </div>
+          <button
+            type="button"
+            onClick={() => setLegendOpen(true)}
+            aria-label="Harita sembolleri ve renk açıklaması"
+            title="Harita açıklaması"
+            className="pointer-events-auto grid size-10 place-items-center rounded-full border border-line bg-white text-brand shadow-sm transition-colors hover:bg-mint"
+          >
+            <Info size={19} />
+          </button>
         ) : null}
       </div>
+
+      {/* Ekran ortasında açılan Harita Sembolleri ve Renk Açıklaması penceresi */}
+      {legendOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Harita açıklaması"
+          className="fixed inset-0 z-[900] flex items-center justify-center bg-black/40 p-4"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setLegendOpen(false);
+          }}
+        >
+          <div className="card w-full max-w-sm overflow-hidden shadow-xl">
+            <div className="flex items-center justify-between border-b border-line bg-white px-4 py-3">
+              <div className="flex items-center gap-2">
+                <span className="grid size-7 place-items-center rounded-full bg-mint text-brand">
+                  <Info size={15} />
+                </span>
+                <h2 className="text-sm font-bold text-ink">Harita Açıklaması</h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setLegendOpen(false)}
+                aria-label="Harita açıklamasını kapat"
+                className="grid size-8 place-items-center rounded-full text-muted hover:bg-page hover:text-ink"
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <div className="space-y-3 bg-white p-4 text-xs">
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">Otobüs İşletmeleri</p>
+                <div className="flex items-center gap-2.5 text-ink">
+                  <span className="size-3.5 shrink-0 rounded-sm bg-up" />
+                  <span><b>UlaşımPark</b> — Büyükşehir belediye otobüsleri</span>
+                </div>
+                <div className="flex items-center gap-2.5 text-ink">
+                  <span className="size-3.5 shrink-0 rounded-sm bg-koop" />
+                  <span><b>Kooperatif</b> — Özel halk / kooperatif otobüsleri</span>
+                </div>
+                <div className="flex items-center gap-2.5 text-ink">
+                  <span className="size-3.5 shrink-0 rounded-sm bg-gray-500" />
+                  <span><b>Diğer</b> — İşletmesi doğrulanamayan araçlar</span>
+                </div>
+              </div>
+
+              <div className="space-y-2 border-t border-line pt-3">
+                <p className="text-[11px] font-semibold uppercase tracking-wide text-muted">Durak ve İstasyon Sembolleri</p>
+                <div className="flex items-center gap-2.5 text-ink">
+                  <span className="grid size-5 shrink-0 place-items-center">
+                    <i className="size-3.5 rounded-[3px] border-2 border-brand bg-white" />
+                  </span>
+                  <span><b>Otobüs durağı</b></span>
+                </div>
+                <div className="flex items-center gap-2.5 text-ink">
+                  <span className="grid size-5 shrink-0 place-items-center rounded-full bg-marmaray text-white">
+                    <TrainFront size={11} />
+                  </span>
+                  <span><b>Marmaray</b> — Halkalı – Gebze banliyö treni</span>
+                </div>
+                <div className="flex items-center gap-2.5 text-ink">
+                  <span className="grid size-5 shrink-0 place-items-center rounded-md bg-akcaray text-white">
+                    <TramFront size={11} />
+                  </span>
+                  <span><b>Akçaray</b> — İzmit tramvay ağı (T1, T2, T3)</span>
+                </div>
+                <div className="flex items-center gap-2.5 text-ink">
+                  <span className="grid size-5 shrink-0 place-items-center rounded-full border-2 border-metro bg-white text-[10px] font-extrabold leading-none text-metro">
+                    M
+                  </span>
+                  <span><b>Gebze–Darıca Metrosu</b> — Yapım aşamasında (kesikli hat)</span>
+                </div>
+                <div className="flex items-center gap-2.5 text-ink">
+                  <span className="grid size-5 shrink-0 place-items-center rounded-full border border-metro bg-white text-[10px] font-extrabold leading-none text-metro ring-1 ring-marmaray">
+                    ⇄
+                  </span>
+                  <span><b>Aktarma istasyonu</b> — Raylı sistem bağlantısı</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Kısayol ekleme / düzenleme modalı */}
       {shortcutModal && (

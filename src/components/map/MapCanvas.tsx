@@ -394,7 +394,16 @@ export default function MapCanvas(p: MapCanvasProps) {
     setCurrentZoom(m.getZoom());
     emitBounds();
 
+    // Üst menü gizlenip harita yüksekliği değiştiğinde Leaflet + MapLibre boyutunu anında güncelle
+    const ro = typeof ResizeObserver !== 'undefined' && el.current
+      ? new ResizeObserver(() => {
+          m.invalidateSize({ animate: false });
+        })
+      : null;
+    if (ro && el.current) ro.observe(el.current);
+
     return () => {
+      ro?.disconnect();
       if (boundsTimer) clearTimeout(boundsTimer);
       m.remove();
       map.current = null;
