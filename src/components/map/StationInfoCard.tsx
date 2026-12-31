@@ -188,9 +188,19 @@ export function StationInfoCard({
             <p className="text-[11px] text-muted">
               İlk sefer: <b className="text-ink">{nextInfo.first}</b> · Son sefer: <b className="text-ink">{nextInfo.last}</b>
             </p>
-            <p className="text-[10px] text-muted">
-              Planlanan tarifedir; gerçek zamanlı tren konumu değildir.
+            <p className="text-[10px] leading-snug text-muted">
+              {info.schedule.note || 'Planlanan referans tarifedir; gerçek zamanlı tren konumu değildir.'}
             </p>
+            {info.officialLinks?.[0] && (
+              <a
+                href={info.officialLinks[0].url}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[10px] font-semibold text-marmaray hover:underline"
+              >
+                <Clock size={11} /> TCDD resmî saatlerden doğrula <ExternalLink size={10} />
+              </a>
+            )}
           </div>
         ) : (
           <div className="space-y-2 rounded-xl border border-purple-200 bg-purple-50/50 p-2.5">

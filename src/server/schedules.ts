@@ -13,6 +13,7 @@ import { distanceMeters } from '@/lib/geo';
 import routesAll from '@/data/gtfs/routes-all.json';
 import stopsAll from '@/data/gtfs/stops-all.json';
 import marmarayRaw from '@/data/marmaray.json';
+import marmarayOffsetsRaw from '@/data/marmaray-offsets.json';
 
 type CompactStop = [string, string, number, number, number, string[]];
 const ALL_STOPS = stopsAll as unknown as CompactStop[];
@@ -233,6 +234,68 @@ interface RawMarmarayStation {
 
 const MARMARAY_STATIONS = marmarayRaw.stations as RawMarmarayStation[];
 
+interface MarmarayOffsetStation {
+  id: string;
+  name: string;
+  gebzeToHalkaliOffsetMin: number;
+  halkaliToGebzeOffsetMin: number;
+}
+interface MarmarayDirRule {
+  first: string;
+  regularEnd: string;
+  intervalMin: number;
+  lateRegular: string[];
+  lateWeekendNight: string[];
+}
+const MARMARAY_OFFSETS = marmarayOffsetsRaw as {
+  source: string;
+  gebzeToHalkali: MarmarayDirRule;
+  halkaliToGebze: MarmarayDirRule;
+  stations: MarmarayOffsetStation[];
+};
+
+function hhmmToMin(hhmm: string): number {
+  const [h, m] = hhmm.split(':').map(Number);
+  const raw = h * 60 + m;
+  return h < 3 ? raw + 1440 : raw;
+}
+
+function minToDeparture(totalMin: number, variant?: string): ScheduleDeparture {
+  const norm = ((totalMin % 1440) + 1440) % 1440;
+  const h = Math.floor(norm / 60);
+  const m = norm % 60;
+  return {
+    time: `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`,
+    sortMinutes: h < 3 ? norm + 1440 : norm,
+    variant: variant ?? null,
+  };
+}
+
+function buildMarmarayDays(rule: MarmarayDirRule, offsetMin: number): ScheduleDayGroup[] {
+  const start = hhmmToMin(rule.first);
+  const end = hhmmToMin(rule.regularEnd);
+  const baseRegular: ScheduleDeparture[] = [];
+  for (let t = start; t <= end; t += rule.intervalMin) {
+    baseRegular.push(minToDeparture(t + offsetMin));
+  }
+
+  const weekdayDeps: ScheduleDeparture[] = [
+    ...baseRegular,
+    ...rule.lateRegular.map((s) => minToDeparture(hhmmToMin(s) + offsetMin)),
+  ];
+
+  const weekendNightDeps: ScheduleDeparture[] = [
+    ...baseRegular,
+    ...rule.lateWeekendNight.map((s) => minToDeparture(hhmmToMin(s) + offsetMin, 'Gece seferi')),
+  ];
+
+  return [
+    { kind: 'weekday', label: 'Hafta içi', departures: weekdayDeps },
+    { kind: 'saturday', label: 'Cumartesi (+Gece)', departures: weekendNightDeps },
+    { kind: 'sunday', label: 'Pazar', departures: weekdayDeps },
+  ];
+}
+
 function foldTr(s: string): string {
   return s
     .toLocaleLowerCase('tr-TR')
@@ -246,10 +309,10 @@ function foldTr(s: string): string {
 }
 
 /**
- * Marmaray istasyonu için planlanan sefer verisi ve yakın otobüs durakları.
- * - TCDD Taşımacılık API'si doğrudan anonim erişime kapalı (HTTP 401) olduğundan sabit aralıkla
- *   saat UYDURULMAZ; kullanıcıya resmî TCDD sorgulama bağlantıları sunulur.
- * - Aynı zamanda istasyonun yön bilgisi ve yakındaki gerçek Kocaeli GTFS otobüs durakları döndürülür.
+ * Marmaray istasyonu için planlanan referans sefer saatleri ve yakın otobüs durakları.
+ * - İBB Açık Veri Portalı (`public-transport-gtfs-data / stop_times.csv`) gerçek 43 istasyon geçiş süreleri
+ *   ve TCDD Taşımacılık güncel ilk/son sefer tarifesi kullanılır.
+ * - Gerçek zamanlı tren konumu değildir; kullanıcıya açıkça planlanan referans tarife olduğu ve resmî TCDD bağlantıları sunulur.
  */
 export function getMarmarayStationSchedule(stationId: string): MarmarayStationScheduleResponse | null {
   const q = foldTr(stationId);
@@ -258,6 +321,10 @@ export function getMarmarayStationSchedule(stationId: string): MarmarayStationSc
   if (idx < 0) idx = MARMARAY_STATIONS.findIndex((s) => foldTr(s.name).includes(q));
   if (idx < 0) return null;
   const st = MARMARAY_STATIONS[idx];
+
+  const offsetRow =
+    MARMARAY_OFFSETS.stations.find((x) => x.id === st.id) ??
+    MARMARAY_OFFSETS.stations.find((x) => foldTr(x.name) === foldTr(st.name));
 
   const gebzeIdx = MARMARAY_STATIONS.findIndex((s) => foldTr(s.name) === 'gebze');
   const halkaliIdx = MARMARAY_STATIONS.findIndex((s) => foldTr(s.name) === 'halkali');
@@ -270,7 +337,7 @@ export function getMarmarayStationSchedule(stationId: string): MarmarayStationSc
       headSign: `${st.name} → Halkalı Yönü`,
       originStop: st.name,
       destinationStop: 'Halkalı',
-      days: [],
+      days: buildMarmarayDays(MARMARAY_OFFSETS.gebzeToHalkali, offsetRow?.gebzeToHalkaliOffsetMin ?? 0),
     });
   }
   if (idx !== gebzeIdx) {
@@ -279,7 +346,7 @@ export function getMarmarayStationSchedule(stationId: string): MarmarayStationSc
       headSign: `${st.name} → Gebze Yönü`,
       originStop: st.name,
       destinationStop: 'Gebze',
-      days: [],
+      days: buildMarmarayDays(MARMARAY_OFFSETS.halkaliToGebze, offsetRow?.halkaliToGebzeOffsetMin ?? 0),
     });
   }
 
@@ -301,12 +368,12 @@ export function getMarmarayStationSchedule(stationId: string): MarmarayStationSc
     mode: 'marmaray',
     code: 'Marmaray',
     name: `${st.name} Marmaray İstasyonu`,
-    status: 'unavailable',
-    source: 'TCDD Taşımacılık A.Ş. (Resmî kaynak)',
+    status: 'available',
+    source: 'TCDD / İBB Açık Veri GTFS (Planlanan referans tarife)',
     officialUrl: 'https://www.tcddtasimacilik.gov.tr/marmaray/tr/neredennereye',
     updatedAt: null,
     note:
-      'TCDD Taşımacılık resmî Marmaray sefer API\'si doğrudan üçüncü taraf erişime kapalıdır (HTTP 401). Sabit sefer aralığı varsayılarak saat üretilmez; güncel planlanan kalkış saatleri için aşağıdaki resmî TCDD bağlantılarını kullanın.',
+      'TCDD güncel ilk/son sefer tarifesi ve İBB Açık Veri istasyon geçiş sürelerine dayalı planlanan referans saatlerdir (±2–5 dk değişebilir). Canlı tren konumu değildir.',
     directions,
   };
 

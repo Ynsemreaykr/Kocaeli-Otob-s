@@ -1,0 +1,291 @@
+{
+  "source": "İBB Açık Veri Portalı (public-transport-gtfs-data / stop_times.csv) + TCDD Taşımacılık Marmaray Referans Tarifesi",
+  "gebzeToHalkali": {
+    "first": "06:05",
+    "regularEnd": "22:50",
+    "intervalMin": 15,
+    "lateRegular": [
+      "23:20"
+    ],
+    "lateWeekendNight": [
+      "23:20",
+      "23:50",
+      "00:20",
+      "00:50",
+      "01:20"
+    ]
+  },
+  "halkaliToGebze": {
+    "first": "05:58",
+    "regularEnd": "22:58",
+    "intervalMin": 15,
+    "lateRegular": [],
+    "lateWeekendNight": [
+      "23:28",
+      "23:58",
+      "00:28",
+      "00:58",
+      "01:28"
+    ]
+  },
+  "stations": [
+    {
+      "id": "7711800031",
+      "name": "Halkalı",
+      "gebzeToHalkaliOffsetMin": 112,
+      "halkaliToGebzeOffsetMin": 0
+    },
+    {
+      "id": "7563860974",
+      "name": "Küçükçekmece",
+      "gebzeToHalkaliOffsetMin": 106,
+      "halkaliToGebzeOffsetMin": 6
+    },
+    {
+      "id": "7563861012",
+      "name": "Mustafa Kemal",
+      "gebzeToHalkaliOffsetMin": 109,
+      "halkaliToGebzeOffsetMin": 3
+    },
+    {
+      "id": "5885475047",
+      "name": "Florya",
+      "gebzeToHalkaliOffsetMin": 101,
+      "halkaliToGebzeOffsetMin": 10
+    },
+    {
+      "id": "11358193870",
+      "name": "Florya Akvaryum",
+      "gebzeToHalkaliOffsetMin": 101,
+      "halkaliToGebzeOffsetMin": 10
+    },
+    {
+      "id": "6396455913",
+      "name": "Yeşilköy",
+      "gebzeToHalkaliOffsetMin": 97,
+      "halkaliToGebzeOffsetMin": 15
+    },
+    {
+      "id": "5885475081",
+      "name": "Yeşilyurt",
+      "gebzeToHalkaliOffsetMin": 96,
+      "halkaliToGebzeOffsetMin": 17
+    },
+    {
+      "id": "6325698562",
+      "name": "Ataköy",
+      "gebzeToHalkaliOffsetMin": 92,
+      "halkaliToGebzeOffsetMin": 20
+    },
+    {
+      "id": "5885475439",
+      "name": "Bakırköy",
+      "gebzeToHalkaliOffsetMin": 90,
+      "halkaliToGebzeOffsetMin": 22
+    },
+    {
+      "id": "7716752851",
+      "name": "Yeni Mahalle",
+      "gebzeToHalkaliOffsetMin": 89,
+      "halkaliToGebzeOffsetMin": 24
+    },
+    {
+      "id": "7716752852",
+      "name": "Zeytinburnu-Fişekhane",
+      "gebzeToHalkaliOffsetMin": 85,
+      "halkaliToGebzeOffsetMin": 27
+    },
+    {
+      "id": "6395998003",
+      "name": "Kazlıçeşme",
+      "gebzeToHalkaliOffsetMin": 83,
+      "halkaliToGebzeOffsetMin": 29
+    },
+    {
+      "id": "2511296163",
+      "name": "Yenikapı",
+      "gebzeToHalkaliOffsetMin": 79,
+      "halkaliToGebzeOffsetMin": 34
+    },
+    {
+      "id": "7716752866",
+      "name": "Sirkeci",
+      "gebzeToHalkaliOffsetMin": 75,
+      "halkaliToGebzeOffsetMin": 37
+    },
+    {
+      "id": "5442551070",
+      "name": "Üsküdar",
+      "gebzeToHalkaliOffsetMin": 70,
+      "halkaliToGebzeOffsetMin": 42
+    },
+    {
+      "id": "6395965589",
+      "name": "Ayrılık Çeşmesi",
+      "gebzeToHalkaliOffsetMin": 65,
+      "halkaliToGebzeOffsetMin": 47
+    },
+    {
+      "id": "6321654790",
+      "name": "Söğütlüçeşme",
+      "gebzeToHalkaliOffsetMin": 63,
+      "halkaliToGebzeOffsetMin": 49
+    },
+    {
+      "id": "6328169452",
+      "name": "Feneryolu",
+      "gebzeToHalkaliOffsetMin": 60,
+      "halkaliToGebzeOffsetMin": 52
+    },
+    {
+      "id": "6690847575",
+      "name": "Göztepe",
+      "gebzeToHalkaliOffsetMin": 59,
+      "halkaliToGebzeOffsetMin": 54
+    },
+    {
+      "id": "1908362611",
+      "name": "Erenköy",
+      "gebzeToHalkaliOffsetMin": 56,
+      "halkaliToGebzeOffsetMin": 56
+    },
+    {
+      "id": "5298185983",
+      "name": "Suadiye",
+      "gebzeToHalkaliOffsetMin": 54,
+      "halkaliToGebzeOffsetMin": 58
+    },
+    {
+      "id": "248561250",
+      "name": "Bostancı",
+      "gebzeToHalkaliOffsetMin": 52,
+      "halkaliToGebzeOffsetMin": 60
+    },
+    {
+      "id": "282903538",
+      "name": "Küçükyalı",
+      "gebzeToHalkaliOffsetMin": 50,
+      "halkaliToGebzeOffsetMin": 63
+    },
+    {
+      "id": "617374869",
+      "name": "İdealtepe",
+      "gebzeToHalkaliOffsetMin": 48,
+      "halkaliToGebzeOffsetMin": 65
+    },
+    {
+      "id": "617374883",
+      "name": "Süreyya Plajı",
+      "gebzeToHalkaliOffsetMin": 46,
+      "halkaliToGebzeOffsetMin": 67
+    },
+    {
+      "id": "617374899",
+      "name": "Maltepe",
+      "gebzeToHalkaliOffsetMin": 44,
+      "halkaliToGebzeOffsetMin": 68
+    },
+    {
+      "id": "282909973",
+      "name": "Cevizli",
+      "gebzeToHalkaliOffsetMin": 41,
+      "halkaliToGebzeOffsetMin": 72
+    },
+    {
+      "id": "282909259",
+      "name": "Atalar",
+      "gebzeToHalkaliOffsetMin": 38,
+      "halkaliToGebzeOffsetMin": 74
+    },
+    {
+      "id": "6251853641",
+      "name": "Başak",
+      "gebzeToHalkaliOffsetMin": 36,
+      "halkaliToGebzeOffsetMin": 76
+    },
+    {
+      "id": "1000822648",
+      "name": "Kartal",
+      "gebzeToHalkaliOffsetMin": 34,
+      "halkaliToGebzeOffsetMin": 78
+    },
+    {
+      "id": "1907439622",
+      "name": "Yunus",
+      "gebzeToHalkaliOffsetMin": 32,
+      "halkaliToGebzeOffsetMin": 81
+    },
+    {
+      "id": "617375011",
+      "name": "Pendik",
+      "gebzeToHalkaliOffsetMin": 29,
+      "halkaliToGebzeOffsetMin": 84
+    },
+    {
+      "id": "2360893097",
+      "name": "Kaynarca",
+      "gebzeToHalkaliOffsetMin": 25,
+      "halkaliToGebzeOffsetMin": 87
+    },
+    {
+      "id": "5084106192",
+      "name": "Tersane",
+      "gebzeToHalkaliOffsetMin": 23,
+      "halkaliToGebzeOffsetMin": 90
+    },
+    {
+      "id": "5084119839",
+      "name": "Güzelyalı",
+      "gebzeToHalkaliOffsetMin": 21,
+      "halkaliToGebzeOffsetMin": 91
+    },
+    {
+      "id": "5084128477",
+      "name": "Aydıntepe",
+      "gebzeToHalkaliOffsetMin": 19,
+      "halkaliToGebzeOffsetMin": 93
+    },
+    {
+      "id": "5084138594",
+      "name": "İçmeler",
+      "gebzeToHalkaliOffsetMin": 18,
+      "halkaliToGebzeOffsetMin": 94
+    },
+    {
+      "id": "5084153207",
+      "name": "Tuzla",
+      "gebzeToHalkaliOffsetMin": 14,
+      "halkaliToGebzeOffsetMin": 98
+    },
+    {
+      "id": "7716752886",
+      "name": "Çayırova",
+      "gebzeToHalkaliOffsetMin": 10,
+      "halkaliToGebzeOffsetMin": 103
+    },
+    {
+      "id": "5085864850",
+      "name": "GTÜ-Fatih",
+      "gebzeToHalkaliOffsetMin": 8,
+      "halkaliToGebzeOffsetMin": 105
+    },
+    {
+      "id": "5085891604",
+      "name": "Osmangazi",
+      "gebzeToHalkaliOffsetMin": 5,
+      "halkaliToGebzeOffsetMin": 107
+    },
+    {
+      "id": "5085897639",
+      "name": "Darıca",
+      "gebzeToHalkaliOffsetMin": 3,
+      "halkaliToGebzeOffsetMin": 109
+    },
+    {
+      "id": "6764109168",
+      "name": "Gebze",
+      "gebzeToHalkaliOffsetMin": 0,
+      "halkaliToGebzeOffsetMin": 112
+    }
+  ]
+}
