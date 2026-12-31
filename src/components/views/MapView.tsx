@@ -16,6 +16,7 @@ import { useFavorites, type FavoriteShortcut } from '@/hooks/useFavorites';
 import { useLivePoll } from '@/hooks/useLivePoll';
 import { useLocation } from '@/hooks/useLocation';
 import { useMapInteractionProfile } from '@/hooks/useMapInteractionProfile';
+import { useStoredState } from '@/hooks/useStoredState';
 import { useWalkRoute } from '@/hooks/useWalkRoute';
 import { useViewportStops } from '@/hooks/useViewportStops';
 import {
@@ -93,7 +94,9 @@ export function MapView() {
   const interaction = useMapInteractionProfile();
 
   // Katman açma/kapatma (Marmaray/Akçaray/Metro görünürlüğü kullanıcı kontrolündedir)
-  const [layers, setLayers] = useState({ buses: true, stops: true, routes: true, akcaray: true, marmaray: true, metro: true, biz: true });
+  // Duraklar görünürlüğü cihaza özel (localStorage) kalıcı saklanır; kullanıcı tekrar basana kadar kapalı kalır.
+  const [stopsVisible, setStopsVisible, stopsPrefReady] = useStoredState<boolean>('kz:map:stopsVisible', true);
+  const [layers, setLayers] = useState({ buses: true, routes: true, akcaray: true, marmaray: true, metro: true, biz: true });
   const [kinds, setKinds] = useState<OperatorKind[]>([]);
 
   // Aktif bölgesel otobüs grubu (varsayılan: Kirazpınar Otobüsleri) ve aktif hızlı erişim sekmesi
@@ -466,7 +469,6 @@ export function MapView() {
     setSelectedStation(null);
     setSelectedMetroStation(null);
     setSelectedRail(null);
-    setLayers((l) => ({ ...l, stops: true }));
     setGoToStopMode(true);
     if (!position && !manualOrigin) request();
     if (selectedStop) {
@@ -660,7 +662,7 @@ export function MapView() {
 
   // --- DURAK İŞARETÇİLERİ ---
   const mapStops: MapStop[] = useMemo(() => {
-    if (!layers.stops) return [];
+    if (!stopsPrefReady || !stopsVisible) return [];
     const byId = new Map<string, MapStop>();
     if (routeDetail && activeRouteDir && !/^T[123]$/i.test(routeDetail.code)) {
       for (const s of activeRouteDir.stops) {
@@ -697,7 +699,7 @@ export function MapView() {
       });
     }
     return [...byId.values()];
-  }, [layers.stops, routeDetail, activeRouteDir, viewport.visible, viewportStops, selectedStop]);
+  }, [stopsPrefReady, stopsVisible, routeDetail, activeRouteDir, viewport.visible, viewportStops, selectedStop]);
 
   // --- CANLI OTOBÜS İŞARETÇİLERİ (busId üzerinden tekilleştirilmiş) ---
   const mapBuses: MapBus[] = useMemo(() => {
@@ -1044,19 +1046,25 @@ export function MapView() {
                     ['metro', 'Gebze–Darıca Metrosu', Construction, 'bg-metro border-metro'],
                     ['biz', 'İşletmeler', Store, 'bg-brand border-brand'],
                   ] as const
-                ).map(([k, label, Icon, activeCls]) => (
-                  <button
-                    key={k}
-                    onClick={() => setLayers((l) => ({ ...l, [k]: !l[k] }))}
-                    className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${
-                      layers[k] ? `${activeCls} text-white` : 'border-line bg-white text-ink'
-                    }`}
-                  >
-                    <Icon size={13} /> {label}
-                  </button>
-                ))}
+                ).map(([k, label, Icon, activeCls]) => {
+                  const isOn = k === 'stops' ? stopsVisible : layers[k];
+                  return (
+                    <button
+                      key={k}
+                      onClick={() => {
+                        if (k === 'stops') setStopsVisible((v) => !v);
+                        else setLayers((l) => ({ ...l, [k]: !l[k] }));
+                      }}
+                      className={`flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold ${
+                        isOn ? `${activeCls} text-white` : 'border-line bg-white text-ink'
+                      }`}
+                    >
+                      <Icon size={13} /> {label}
+                    </button>
+                  );
+                })}
               </div>
-              {layers.stops && !routeDetail && !viewport.visible && (
+              {stopsVisible && !routeDetail && !viewport.visible && (
                 <p className="mt-1 text-[11px] text-muted">Duraklar zoom {interaction.stopMinZoom} ve üzerinde görünür.</p>
               )}
               {layers.biz && !businesses.length && <p className="mt-1 text-[11px] text-muted">Henüz kayıtlı işletme yok.</p>}
@@ -1353,18 +1361,18 @@ export function MapView() {
             </button>
             <button
               type="button"
-              onClick={() => setLayers((l) => ({ ...l, stops: !l.stops }))}
-              aria-pressed={layers.stops}
-              aria-label={layers.stops ? 'Durakları gizle' : 'Durakları göster'}
-              title={layers.stops ? 'Durakları gizle' : 'Durakları göster'}
+              onClick={() => setStopsVisible((v) => !v)}
+              aria-pressed={stopsVisible}
+              aria-label={stopsVisible ? 'Durakları gizle' : 'Durakları göster'}
+              title={stopsVisible ? 'Durakları gizle' : 'Durakları göster'}
               className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold shadow-sm transition-colors ${
-                layers.stops
+                stopsVisible
                   ? 'border-brand bg-brand text-white hover:opacity-95'
                   : 'border-line bg-white text-muted hover:bg-mint hover:text-brand'
               }`}
             >
               <MapPin size={15} />
-              <span>{layers.stops ? 'Duraklar' : 'Duraklar kapalı'}</span>
+              <span>{stopsVisible ? 'Duraklar' : 'Duraklar kapalı'}</span>
             </button>
           </div>
         ) : null}
