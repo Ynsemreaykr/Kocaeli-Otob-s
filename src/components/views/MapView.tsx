@@ -1297,15 +1297,32 @@ export function MapView() {
             }}
           />
         ) : !selectedStop ? (
-          <button
-            type="button"
-            onClick={() => setLegendOpen(true)}
-            aria-label="Harita sembolleri ve renk açıklaması"
-            title="Harita açıklaması"
-            className="pointer-events-auto grid size-10 place-items-center rounded-full border border-line bg-white text-brand shadow-sm transition-colors hover:bg-mint"
-          >
-            <Info size={19} />
-          </button>
+          <div className="pointer-events-auto inline-flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setLegendOpen(true)}
+              aria-label="Harita sembolleri ve renk açıklaması"
+              title="Harita açıklaması"
+              className="grid size-10 place-items-center rounded-full border border-line bg-white text-brand shadow-sm transition-colors hover:bg-mint"
+            >
+              <Info size={19} />
+            </button>
+            <button
+              type="button"
+              onClick={() => setLayers((l) => ({ ...l, stops: !l.stops }))}
+              aria-pressed={layers.stops}
+              aria-label={layers.stops ? 'Durakları gizle' : 'Durakları göster'}
+              title={layers.stops ? 'Durakları gizle' : 'Durakları göster'}
+              className={`inline-flex h-10 items-center gap-1.5 rounded-full border px-3 text-xs font-semibold shadow-sm transition-colors ${
+                layers.stops
+                  ? 'border-brand bg-brand text-white hover:opacity-95'
+                  : 'border-line bg-white text-muted hover:bg-mint hover:text-brand'
+              }`}
+            >
+              <MapPin size={15} />
+              <span>{layers.stops ? 'Duraklar' : 'Duraklar kapalı'}</span>
+            </button>
+          </div>
         ) : null}
       </div>
 

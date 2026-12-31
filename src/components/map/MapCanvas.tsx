@@ -313,7 +313,6 @@ export default function MapCanvas(p: MapCanvasProps) {
     buses?: L.LayerGroup;
     user?: L.LayerGroup;
   }>({});
-  const firstUser = useRef(true);
   const lastFitKey = useRef<string | undefined>(undefined);
   const lastFocusKey = useRef<string | undefined>(undefined);
 
@@ -780,10 +779,6 @@ export default function MapCanvas(p: MapCanvasProps) {
         zIndexOffset: 2000,
         title: 'Konumunuz',
       }).addTo(g);
-      if (firstUser.current && !p.fitKey) {
-        firstUser.current = false;
-        map.current.setView([p.user.lat, p.user.lng], Math.max(map.current.getZoom(), 15));
-      }
     }
     if (p.manualOrigin) {
       L.marker([p.manualOrigin.lat, p.manualOrigin.lng], {
