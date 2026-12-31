@@ -1,5 +1,5 @@
 'use client';
-import { Bus, Construction, Footprints, MapPin, Plus, Settings2, TrainFront, TramFront } from 'lucide-react';
+import { Bus, Construction, Footprints, MapPin, Navigation, Plus, Settings2, TrainFront, TramFront } from 'lucide-react';
 import { REGIONAL_BUS_GROUPS, type RegionalBusGroup } from '@/config/regional-groups';
 import { shortcutDisplayLabel, type FavoriteShortcut } from '@/hooks/useFavorites';
 
@@ -7,9 +7,11 @@ export interface QuickAccessBarProps {
   /** Aktif bölgesel grup (ör. 'kirazpinar-buses') veya aktif favori kısayol ID'si. */
   activeId: string | null;
   goToStopMode: boolean;
+  tripPlannerOpen: boolean;
   shortcuts: FavoriteShortcut[];
   onSelectRegionalGroup: (group: RegionalBusGroup) => void;
   onSelectShortcut: (shortcut: FavoriteShortcut) => void;
+  onToggleTripPlanner: () => void;
   onToggleGoToStop: () => void;
   onOpenAddModal: () => void;
   onOpenManageModal: () => void;
@@ -32,9 +34,11 @@ function ShortcutIcon({ s }: { s: FavoriteShortcut }) {
 export function QuickAccessBar({
   activeId,
   goToStopMode,
+  tripPlannerOpen,
   shortcuts,
   onSelectRegionalGroup,
   onSelectShortcut,
+  onToggleTripPlanner,
   onToggleGoToStop,
   onOpenAddModal,
   onOpenManageModal,
@@ -47,7 +51,7 @@ export function QuickAccessBar({
     >
       {/* 1. Varsayılan ve kalıcı bölgesel otobüs sekmeleri (Kirazpınar Otobüsleri) */}
       {REGIONAL_BUS_GROUPS.map((group) => {
-        const active = activeId === group.id && !goToStopMode;
+        const active = activeId === group.id && !goToStopMode && !tripPlannerOpen;
         return (
           <button
             key={group.id}
@@ -67,7 +71,22 @@ export function QuickAccessBar({
         );
       })}
 
-      {/* 2. Durağa ulaşma modu */}
+      {/* 2. Uçtan uca toplu taşıma yolculuk planlama ("Yol tarifi") */}
+      <button
+        type="button"
+        onClick={onToggleTripPlanner}
+        aria-pressed={tripPlannerOpen}
+        className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-semibold shadow-xs transition-colors ${
+          tripPlannerOpen
+            ? 'border-brand bg-brand text-white'
+            : 'border-line bg-white text-brand hover:bg-mint'
+        }`}
+      >
+        <Navigation size={13} className="shrink-0" />
+        <span>Yol tarifi</span>
+      </button>
+
+      {/* 3. Durağa ulaşma modu */}
       <button
         type="button"
         onClick={onToggleGoToStop}

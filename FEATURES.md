@@ -185,6 +185,19 @@ Bu belge, **Kirazpınar Ulaşım** platformunun başlangıçtan bugüne kadar ge
 - **Özel kurallar ve kullanıcı tercihleri:** Gerçek yürüyüş rotası alınamadığında sahte güzergâh veya sahte yürüyüş süresi üretilmez (yalnızca hata bilgisi ve OSM bağlantısı gösterilir). Tahmini varış ve yürüyüş sürelerinin değişebileceği ve kesin yetişme garantisi verilmediği panelde açıkça belirtilir.
 - **Geliştirme durumu:** `Tamamlandı` *(Durağa git akışı, bağımsız yürüyüş rotası korunumu, GPS / manuel başlangıç noktası seçimi, gerçek OpenRouteService yaya rotası, canlı durak araçları ve güvenlik paylı yetişme tahmini gerçek API verisiyle doğrulandı.)*
 
+### 5.4. Uçtan Uca Toplu Taşıma Yolculuk Planlama ("Yol tarifi")
+- **Açıklama:** Başlangıç ve hedef noktaları arasında belediye otobüsleri, kooperatif otobüsleri, Marmaray, Akçaray ve yürüyüş seçeneklerini birleştiren uçtan uca toplu taşıma yolculuk planlama sistemidir.
+- **Çalışma mantığı:**
+  - Hızlı erişim çubuğundaki **Yol tarifi** butonu haritanın üzerinde kompakt ve mobil uyumlu `TripPlannerPanel` penceresini açar. Başlangıç (GPS, haritadan seçim veya statik arama), hedef (haritadan seçim veya arama), başlangıç/hedef değiştirme, `Toplu taşıma` / `Yürüyüş` modu ve `Şimdi` / `Planlanan hareket saati` seçenekleri sunulur.
+  - `POST /api/trip` (`src/server/trip-planner.ts`) Kocaeli GTFS’in 787 yönlü hat deseni (8.683 durak + Akçaray) ve 43 Marmaray istasyonu üzerinde **RAPTOR** (3 tura kadar: doğrudan, 1 aktarma, 2 aktarma) algoritmasını çalıştırır; gerçek gidiş/dönüş yönü ve biniş-iniş durak sırasını (`boardPos < alightPos`) doğrular.
+  - En hızlı, en az aktarmalı ve en az yürüyüş gerektiren en fazla 3 alternatif seçilir; ilk biniş bacağı için KentKart canlı varış veya 1 saat önbellekli sefer saatleri entegre edilir.
+  - OpenRouteService yalnızca final seçilen alternatiflerin yürüyüş bacakları için çağrılır (aday duraklar önce coğrafi mesafeyle azaltılarak 40/dk · 2000/gün ORS kotası korunur).
+  - Haritada yalnızca seçilen yolculukta kullanılacak dilimlenmiş güzergâh bölümleri kendi renk standartlarıyla (`#1EA9BD` UlaşımPark, `#006633` Kooperatif, `#7C3AED` Marmaray, `#EA580C` Akçaray, `#2563EB` kesikli yürüyüş) çizilir; başlangıç (`A`), biniş (`↑`), aktarma (`⇄`), iniş (`↓`) ve hedef (`B`) noktaları vurgulanır.
+- **Kullanılan API veya veri kaynağı:** `POST /api/trip`, GTFS (`patterns.json`, `shapes.json`, `stops-all.json`, `routes-all.json`), `marmaray.json`, KentKart canlı varış / sefer saatleri API, OpenRouteService yaya rotası API.
+- **İlgili kod dosyaları:** `src/lib/trip.ts`, `src/server/trip-planner.ts`, `src/app/api/trip/route.ts`, `src/components/map/TripPlannerPanel.tsx`, `src/components/map/QuickAccessBar.tsx`, `src/components/map/MapCanvas.tsx`, `src/components/views/MapView.tsx`.
+- **Özel kurallar ve kullanıcı tercihleri:** Yapım aşamasındaki Gebze–Darıca Metrosu aktif yolculuk seçeneklerine kesinlikle dahil edilmez. Marmaray içeren yolculuklarda tarife verisi doğrulanamadığı için kesin kalkış veya toplam süre uydurulmaz, veri eksikliği açıkça belirtilir. OpenRouteService rotası alınamadığında kuş uçuşu yürüyüş süresi üretilmez. Kullanıcı koordinatları URL’de veya kalıcı depolamada saklanmaz (`POST` gövdesiyle işlenir).
+- **Geliştirme durumu:** `Tamamlandı`
+
 ---
 
 ## 6. Otobüs İşletme Sınıflandırması

@@ -111,6 +111,13 @@ export interface RailNetworkLayer {
   selectedStationId?: string | null;
 }
 
+export interface MapTripPoint {
+  lat: number;
+  lng: number;
+  label: string;
+  role: 'origin' | 'destination' | 'board' | 'alight' | 'transfer';
+}
+
 export interface MapCanvasProps {
   center: LatLng;
   zoom?: number;
@@ -119,6 +126,8 @@ export interface MapCanvasProps {
   stopMinZoom?: number;
   buses?: MapBus[];
   lines?: MapLine[];
+  /** Yolculuk planlamasındaki biniş, iniş, aktarma, başlangıç ve hedef işaretçileri. */
+  tripPoints?: MapTripPoint[];
   marmaray?: MarmarayLayerData | null;
   metro?: MetroLayerData | null;
   railNetworks?: RailNetworkLayer[];
@@ -790,7 +799,31 @@ export default function MapCanvas(p: MapCanvasProps) {
         .bindTooltip('Başlangıç', { direction: 'top', offset: [0, -8] })
         .addTo(g);
     }
-  }, [p.user, p.manualOrigin, p.fitKey]);
+    for (const tp of p.tripPoints ?? []) {
+      const cfg =
+        tp.role === 'origin'
+          ? { bg: '#064E3B', text: 'A', tip: `Başlangıç: ${tp.label}` }
+          : tp.role === 'destination'
+            ? { bg: '#DC2626', text: 'B', tip: `Hedef: ${tp.label}` }
+            : tp.role === 'transfer'
+              ? { bg: '#D97706', text: '⇄', tip: `Aktarma: ${tp.label}` }
+              : tp.role === 'board'
+                ? { bg: '#1EA9BD', text: '↑', tip: `Biniş: ${tp.label}` }
+                : { bg: '#006633', text: '↓', tip: `İniş: ${tp.label}` };
+      L.marker([tp.lat, tp.lng], {
+        icon: L.divIcon({
+          className: '',
+          html: `<div style="width:22px;height:22px;border-radius:9999px;background:${cfg.bg};color:#fff;border:2.5px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35);display:flex;align-items:center;justify-content:center;font:800 11px/1 system-ui">${cfg.text}</div>`,
+          iconSize: [22, 22],
+          iconAnchor: [11, 11],
+        }),
+        zIndexOffset: 2200,
+        title: cfg.tip,
+      })
+        .bindTooltip(esc(cfg.tip), { direction: 'top', offset: [0, -10] })
+        .addTo(g);
+    }
+  }, [p.user, p.manualOrigin, p.tripPoints, p.fitKey]);
 
   // Yalnızca fitKey değiştiğinde fitBounds (canlı veri güncellemelerinde zoom/pan korunur)
   useEffect(() => {

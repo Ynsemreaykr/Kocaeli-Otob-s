@@ -6,6 +6,7 @@ import { ArrowLeftRight, Bus, Clock, Construction, Footprints, Info, MapPin, Nav
 import type { Arrival, Business, LatLng, OperatorKind, RouteDetail, RouteSummary, Stop, Vehicle } from '@/lib/types';
 import type { RailNetwork, RailStation } from '@/lib/rail';
 import type { SearchResultItem } from '@/app/api/search/route';
+import type { TripMode, TripPlanResponse, TripPoint } from '@/lib/trip';
 import { APP, DEFAULT_REGION } from '@/config/app';
 import { DEFAULT_REGIONAL_BUS_GROUP, type RegionalBusGroup } from '@/config/regional-groups';
 import marmarayRaw from '@/data/marmaray.json';
@@ -31,6 +32,7 @@ import {
 import { SearchBar } from '@/components/map/SearchBar';
 import { QuickAccessBar } from '@/components/map/QuickAccessBar';
 import { ShortcutModal } from '@/components/map/ShortcutModal';
+import { TripPlannerPanel } from '@/components/map/TripPlannerPanel';
 import { StopDrawer } from '@/components/map/StopDrawer';
 import { StationInfoCard } from '@/components/map/StationInfoCard';
 import { MetroStationCard } from '@/components/map/MetroStationCard';
@@ -129,6 +131,18 @@ export function MapView() {
   const [legendOpen, setLegendOpen] = useState(false);
   const [chromeHidden, setChromeHidden] = useState(false);
 
+  // --- UÇTAN UCA YOLCULUK PLANLAMA ("Yol tarifi") ---
+  const [tripOpen, setTripOpen] = useState(false);
+  const [tripFrom, setTripFrom] = useState<TripPoint | null>(null);
+  const [tripTo, setTripTo] = useState<TripPoint | null>(null);
+  const [tripMode, setTripMode] = useState<TripMode>('transit');
+  const [tripDepartureTime, setTripDepartureTime] = useState<string | null>(null);
+  const [tripPicking, setTripPicking] = useState<'from' | 'to' | null>(null);
+  const [tripPlan, setTripPlan] = useState<TripPlanResponse | null>(null);
+  const [tripAltIdx, setTripAltIdx] = useState(0);
+  const [tripLoading, setTripLoading] = useState(false);
+  const [tripError, setTripError] = useState<string | null>(null);
+
   useEffect(() => {
     window.dispatchEvent(new CustomEvent('kz-chrome-toggle', { detail: { hidden: chromeHidden } }));
   }, [chromeHidden]);
@@ -181,7 +195,58 @@ export function MapView() {
     setWalkTarget(null);
     setManualOrigin(null);
     setPickingOrigin(false);
+    setTripOpen(false);
+    setTripPicking(null);
+    setTripPlan(null);
+    setTripError(null);
   }, []);
+
+  const runTripPlan = useCallback(async () => {
+    if (!tripFrom || !tripTo) return;
+    setTripLoading(true);
+    setTripError(null);
+    setTripPicking(null);
+    try {
+      const r = await fetch('/api/trip', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          from: tripFrom,
+          to: tripTo,
+          mode: tripMode,
+          departureTime: tripDepartureTime,
+        }),
+      });
+      const j = await r.json();
+      if (!r.ok) {
+        setTripError(j.error || 'Yolculuk planı hesaplanamadı.');
+        setTripPlan(null);
+      } else {
+        setTripPlan(j as TripPlanResponse);
+        setTripAltIdx(0);
+      }
+    } catch {
+      setTripError('Yolculuk planlama servisine bağlanılamadı.');
+      setTripPlan(null);
+    } finally {
+      setTripLoading(false);
+    }
+  }, [tripFrom, tripTo, tripMode, tripDepartureTime]);
+
+  const toggleTripPlanner = useCallback(() => {
+    if (tripOpen) {
+      setTripOpen(false);
+      setTripPicking(null);
+      setTripPlan(null);
+      setTripError(null);
+      return;
+    }
+    resetAllTracking();
+    setTripOpen(true);
+    if (position && !tripFrom) {
+      setTripFrom({ lat: position.lat, lng: position.lng, label: 'Konumum (GPS)' });
+    }
+  }, [tripOpen, resetAllTracking, position, tripFrom]);
 
   // Hat seçimi: yürüyüş rotası (`goToStopMode`/`walkTarget`) ve açık durak paneli (`selectedStop`) BAĞIMSIZ olarak korunur!
   const selectRoute = useCallback(
@@ -516,10 +581,28 @@ export function MapView() {
   );
 
   // --- GÜZERGÂH ÇİZGİLERİ (BAĞIMSIZ KATMANLAR) ---
+  // 0) Aktif yolculuk planı varsa: YALNIZCA seçilen alternatifin dilimlenmiş bacakları kendi renkleriyle çizilir!
   // 1) Seçili hat güzergâhı (`routeDetail`) ve yürüyüş rotası (`walk`) birbirinden bağımsızdır; ikisi aynı anda çizilebilir!
   // 2) "Kirazpınar Otobüsleri" (varsayılan) ve yalnızca durak modlarında otobüs güzergâhı çizilmez.
+  const activeTripAlt = tripOpen && tripPlan ? tripPlan.alternatives[tripAltIdx] ?? tripPlan.alternatives[0] ?? null : null;
+
   const lines: MapLine[] = useMemo(() => {
     const out: MapLine[] = [];
+    if (activeTripAlt) {
+      for (const leg of activeTripAlt.legs) {
+        if (leg.geometry && leg.geometry.length > 1) {
+          out.push({
+            id: `trip-${activeTripAlt.id}-${leg.id}`,
+            points: leg.geometry,
+            color: leg.color,
+            weight: leg.mode === 'walk' ? 4 : 5,
+            dashed: leg.mode === 'walk',
+            casing: true,
+          });
+        }
+      }
+      return out;
+    }
     if (layers.routes && routeDetail) {
       const dirs = selectedDirection
         ? routeDetail.directions.filter((d) => d.direction === selectedDirection)
@@ -548,7 +631,7 @@ export function MapView() {
       });
     }
     return out;
-  }, [layers.routes, routeDetail, selectedDirection, walk]);
+  }, [activeTripAlt, layers.routes, routeDetail, selectedDirection, walk]);
 
   // --- DURAK İŞARETÇİLERİ ---
   const mapStops: MapStop[] = useMemo(() => {
@@ -674,14 +757,31 @@ export function MapView() {
     [layers.akcaray, selectedRail],
   );
 
-  const fitKey = routeDetail && autoFitRoute ? `route-${routeDetail.code}-${selectedDirection ?? 'all'}` : undefined;
+  const tripPoints = useMemo(() => {
+    if (!tripOpen) return [];
+    if (activeTripAlt) return activeTripAlt.keyPoints;
+    const pts: { lat: number; lng: number; label: string; role: 'origin' | 'destination' | 'board' | 'alight' | 'transfer' }[] = [];
+    if (tripFrom) pts.push({ ...tripFrom, role: 'origin' });
+    if (tripTo) pts.push({ ...tripTo, role: 'destination' });
+    return pts;
+  }, [tripOpen, activeTripAlt, tripFrom, tripTo]);
+
+  const fitKey = activeTripAlt
+    ? `trip-${tripPlan?.computedAt}-${activeTripAlt.id}`
+    : routeDetail && autoFitRoute
+      ? `route-${routeDetail.code}-${selectedDirection ?? 'all'}`
+      : undefined;
   const fitPoints = useMemo<[number, number][]>(() => {
+    if (activeTripAlt) {
+      const pts = activeTripAlt.legs.flatMap((l) => l.geometry ?? [[l.from.lat, l.from.lng], [l.to.lat, l.to.lng]] as [number, number][]);
+      return pts;
+    }
     if (!routeDetail) return [];
     const dirs = selectedDirection
       ? routeDetail.directions.filter((d) => d.direction === selectedDirection)
       : routeDetail.directions;
     return dirs.flatMap((d) => d.geometry ?? d.stops.map((s) => [s.lat, s.lng] as [number, number]));
-  }, [routeDetail, selectedDirection]);
+  }, [activeTripAlt, routeDetail, selectedDirection]);
 
   const missingGeometry = routeDetail && routeDetail.directions.length > 0 && routeDetail.directions.every((d) => !d.geometry);
 
@@ -716,13 +816,14 @@ export function MapView() {
         stops={mapStops}
         buses={mapBuses}
         lines={lines}
+        tripPoints={tripPoints}
         marmaray={marmarayLayer}
         metro={metroLayer}
         railNetworks={railNetworks}
         businesses={layers.biz ? businesses : []}
         user={position}
         manualOrigin={manualOrigin}
-        pickingOrigin={pickingOrigin}
+        pickingOrigin={pickingOrigin || Boolean(tripPicking)}
         fitKey={fitKey}
         fitPoints={fitPoints}
         focusTarget={focusTarget}
@@ -755,6 +856,13 @@ export function MapView() {
           setSelectedRail({ network, station });
         }}
         onMapClick={(latlng) => {
+          if (tripPicking) {
+            const label = `Seçilen konum (${latlng.lat.toFixed(4)}, ${latlng.lng.toFixed(4)})`;
+            if (tripPicking === 'from') setTripFrom({ ...latlng, label });
+            else setTripTo({ ...latlng, label });
+            setTripPicking(null);
+            return;
+          }
           if (pickingOrigin) {
             setManualOrigin(latlng);
             setPickingOrigin(false);
@@ -795,13 +903,15 @@ export function MapView() {
           </button>
         </div>
 
-        {/* Yatay kaydırılabilir hızlı erişim çubuğu (Kirazpınar Otobüsleri + Durağa git + Favori kısayollar + Ekle) */}
+        {/* Yatay kaydırılabilir hızlı erişim çubuğu (Kirazpınar Otobüsleri + Yol tarifi + Durağa git + Favori kısayollar + Ekle) */}
         <QuickAccessBar
           activeId={activeQuickId}
           goToStopMode={goToStopMode}
+          tripPlannerOpen={tripOpen}
           shortcuts={fav.shortcuts}
           onSelectRegionalGroup={handleSelectRegionalGroup}
           onSelectShortcut={handleSelectShortcut}
+          onToggleTripPlanner={toggleTripPlanner}
           onToggleGoToStop={toggleGoToStopMode}
           onOpenAddModal={() => setShortcutModal('add')}
           onOpenManageModal={() => setShortcutModal('manage')}
@@ -897,7 +1007,7 @@ export function MapView() {
               </button>
             </div>
           </div>
-        ) : liveUrl && !selectedStop ? (
+        ) : liveUrl && !selectedStop && !tripOpen ? (
           <div className="pointer-events-auto inline-flex">
             <div className="rounded-full border border-line bg-white/95 px-2.5 py-0.5 shadow-xs">
               <LiveStatus env={live.env} loading={live.loading} clientError={live.clientError} onRefresh={live.refresh} />
@@ -988,6 +1098,61 @@ export function MapView() {
             </div>
           </div>
         )}
+        </div>
+      )}
+
+      {/* Uçtan uca toplu taşıma yolculuk planlama paneli ("Yol tarifi") */}
+      {tripOpen && (
+        <div
+          className={`pointer-events-none absolute bottom-2 left-2 z-[648] flex ${
+            chromeHidden ? 'top-2.5' : 'top-[104px]'
+          }`}
+        >
+          <TripPlannerPanel
+            from={tripFrom}
+            to={tripTo}
+            mode={tripMode}
+            departureTime={tripDepartureTime}
+            pickingField={tripPicking}
+            userPosition={position}
+            plan={tripPlan}
+            selectedAltIdx={tripAltIdx}
+            loading={tripLoading}
+            error={tripError}
+            onChangeFrom={(pt) => {
+              setTripFrom(pt);
+              setTripPlan(null);
+            }}
+            onChangeTo={(pt) => {
+              setTripTo(pt);
+              setTripPlan(null);
+            }}
+            onSwap={() => {
+              setTripFrom(tripTo);
+              setTripTo(tripFrom);
+              setTripPlan(null);
+            }}
+            onChangeMode={(m) => {
+              setTripMode(m);
+              setTripPlan(null);
+            }}
+            onChangeDepartureTime={(t) => {
+              setTripDepartureTime(t);
+              setTripPlan(null);
+            }}
+            onPickOnMap={(f) => setTripPicking(f)}
+            onUseGpsForFrom={() => {
+              if (position) {
+                setTripFrom({ lat: position.lat, lng: position.lng, label: 'Konumum (GPS)' });
+                setTripPlan(null);
+              } else {
+                request();
+              }
+            }}
+            onSelectAlt={(idx) => setTripAltIdx(idx)}
+            onSubmit={runTripPlan}
+            onClose={toggleTripPlanner}
+          />
         </div>
       )}
 
