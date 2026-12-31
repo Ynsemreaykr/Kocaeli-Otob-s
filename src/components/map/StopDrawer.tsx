@@ -30,6 +30,8 @@ export interface StopDrawerProps {
   onToggleGoToMode?: () => void;
   onStartPickOrigin?: () => void;
   onUseGpsOrigin?: () => void;
+  /** Durağa kendi haritamız üzerinden toplu taşıma/yürüyüş yol tarifi açar. */
+  onPlanTripTo?: () => void;
   /** Durağa yaklaşan canlı otobüsler güncellendikçe üst haritaya bildirilir (çift API isteği önlenir). */
   onArrivalsChange?: (arrivals: Arrival[]) => void;
 }
@@ -52,6 +54,7 @@ export function StopDrawer({
   onToggleGoToMode,
   onStartPickOrigin,
   onUseGpsOrigin,
+  onPlanTripTo,
   onArrivalsChange,
 }: StopDrawerProps) {
   const live = useLivePoll<StopArrivals>(`/api/stops/${stop.id}/arrivals`);
@@ -305,7 +308,7 @@ export function StopDrawer({
         )}
       </div>
 
-      {/* Kompakt alt yol tarifi çubuğu */}
+      {/* Kompakt alt yol tarifi çubuğu — uygulama içi harita üzerinden */}
       <div className="grid grid-cols-2 gap-1.5 border-t border-line bg-white p-2 text-[11px] font-semibold">
         {onToggleGoToMode && (
           <button
@@ -318,16 +321,28 @@ export function StopDrawer({
             <Footprints size={13} /> {goToMode ? 'Yürüyüşü kapat' : 'Durağa git'}
           </button>
         )}
-        <a
-          href={osmDirectionsUrl(effectiveOrigin, stop)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`flex items-center justify-center gap-1 rounded-xl border border-line py-1.5 text-brand hover:bg-mint ${
-            onToggleGoToMode ? '' : 'col-span-2 bg-brand text-white border-transparent'
-          }`}
-        >
-          <Navigation size={13} /> Yol tarifi
-        </a>
+        {onPlanTripTo ? (
+          <button
+            type="button"
+            onClick={onPlanTripTo}
+            className={`flex items-center justify-center gap-1 rounded-xl border border-line py-1.5 text-brand hover:bg-mint ${
+              onToggleGoToMode ? '' : 'col-span-2 bg-brand text-white border-transparent'
+            }`}
+          >
+            <Navigation size={13} /> Yol tarifi
+          </button>
+        ) : (
+          <a
+            href={osmDirectionsUrl(effectiveOrigin, stop)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`flex items-center justify-center gap-1 rounded-xl border border-line py-1.5 text-brand hover:bg-mint ${
+              onToggleGoToMode ? '' : 'col-span-2 bg-brand text-white border-transparent'
+            }`}
+          >
+            <Navigation size={13} /> Yol tarifi
+          </a>
+        )}
       </div>
     </aside>
   );

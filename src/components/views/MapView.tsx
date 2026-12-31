@@ -240,6 +240,20 @@ export function MapView() {
     }
   }, [tripFrom, tripTo, tripMode, tripDepartureTime]);
 
+  const openTripTo = useCallback(
+    (target: TripPoint) => {
+      resetAllTracking();
+      setTripTo(target);
+      setTripOpen(true);
+      if (positionRef.current) {
+        setTripFrom({ lat: positionRef.current.lat, lng: positionRef.current.lng, label: 'Konumum (GPS)' });
+      } else {
+        request();
+      }
+    },
+    [resetAllTracking, request],
+  );
+
   const toggleTripPlanner = useCallback(() => {
     if (tripOpen) {
       setTripOpen(false);
@@ -1253,6 +1267,9 @@ export function MapView() {
               setPickingOrigin(false);
               if (!position) request();
             }}
+            onPlanTripTo={() =>
+              openTripTo({ lat: selectedStop.lat, lng: selectedStop.lng, label: selectedStop.name })
+            }
             onSelectRoute={(code, dir) => {
               setActiveQuickId(`route:${code}`);
               selectRoute(code, dir);
@@ -1305,6 +1322,13 @@ export function MapView() {
               if (!position) request();
               setWalkTarget(selectedRail.station);
             }}
+            onPlanTripTo={() =>
+              openTripTo({
+                lat: selectedRail.station.lat,
+                lng: selectedRail.station.lng,
+                label: `${selectedRail.station.name} (${selectedRail.network.shortName})`,
+              })
+            }
             onSelectBusStop={(stopId) => {
               const nb = selectedRail.station.nearbyBusStops.find((x) => x.id === stopId);
               const fallback = nb
@@ -1340,6 +1364,13 @@ export function MapView() {
               if (!position) request();
               setWalkTarget(selectedStation);
             }}
+            onPlanTripTo={() =>
+              openTripTo({
+                lat: selectedStation.lat,
+                lng: selectedStation.lng,
+                label: `${selectedStation.name} (Marmaray)`,
+              })
+            }
             onSelectBusStop={(st) => {
               // Yakındaki otobüs durağına geç: canlı otobüsler gösterilir, güzergâh otomatik çizilmez
               focusStop(

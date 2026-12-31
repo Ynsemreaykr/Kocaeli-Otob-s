@@ -16,12 +16,14 @@ export function RailStationCard({
   onClose,
   onSelectBusStop,
   onWalkToStation,
+  onPlanTripTo,
 }: {
   network: RailNetwork;
   station: RailStation;
   onClose: () => void;
   onSelectBusStop?: (stopId: string) => void;
   onWalkToStation?: () => void;
+  onPlanTripTo?: () => void;
 }) {
   const { position } = useLocation();
   const [, setSelectedStop] = useStoredState<string | null>('kz:selectedStop', null);
@@ -153,17 +155,30 @@ export function RailStationCard({
             <Footprints size={14} /> Yürüyüş rotası
           </button>
         )}
-        <a
-          href={osmDirectionsUrl(position, station)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`flex items-center justify-center gap-1.5 rounded-xl border border-line py-2 text-brand hover:bg-mint ${
-            onWalkToStation ? '' : 'col-span-2 text-white border-transparent'
-          }`}
-          style={onWalkToStation ? undefined : { background: network.color }}
-        >
-          <Navigation size={14} /> Yol tarifi (OSM)
-        </a>
+        {onPlanTripTo ? (
+          <button
+            type="button"
+            onClick={onPlanTripTo}
+            className={`flex items-center justify-center gap-1.5 rounded-xl border border-line py-2 text-brand hover:bg-mint ${
+              onWalkToStation ? '' : 'col-span-2 text-white border-transparent'
+            }`}
+            style={onWalkToStation ? undefined : { background: network.color }}
+          >
+            <Navigation size={14} /> Yol tarifi
+          </button>
+        ) : (
+          <a
+            href={osmDirectionsUrl(position, station)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`flex items-center justify-center gap-1.5 rounded-xl border border-line py-2 text-brand hover:bg-mint ${
+              onWalkToStation ? '' : 'col-span-2 text-white border-transparent'
+            }`}
+            style={onWalkToStation ? undefined : { background: network.color }}
+          >
+            <Navigation size={14} /> Yol tarifi
+          </a>
+        )}
       </div>
     </section>
   );

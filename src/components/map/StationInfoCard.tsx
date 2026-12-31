@@ -33,11 +33,13 @@ export function StationInfoCard({
   station,
   onClose,
   onWalkToStation,
+  onPlanTripTo,
   onSelectBusStop,
 }: {
   station: MarmarayStation;
   onClose: () => void;
   onWalkToStation?: () => void;
+  onPlanTripTo?: () => void;
   onSelectBusStop?: (stop: { id: string; name: string; lat: number; lng: number; routeCodes: string[] }) => void;
 }) {
   const { position } = useLocation();
@@ -252,7 +254,7 @@ export function StationInfoCard({
         )}
       </div>
 
-      {/* Alt yol tarifi butonları */}
+      {/* Alt yol tarifi butonları — uygulama içi harita üzerinden */}
       <div className="grid grid-cols-2 gap-2 border-t border-line bg-white p-2.5 text-xs font-semibold">
         {onWalkToStation && (
           <button
@@ -263,16 +265,28 @@ export function StationInfoCard({
             <Footprints size={14} /> Yürüyüş rotası
           </button>
         )}
-        <a
-          href={osmDirectionsUrl(position, station)}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={`flex items-center justify-center gap-1.5 rounded-xl border border-line py-2 text-brand hover:bg-mint ${
-            onWalkToStation ? '' : 'col-span-2 bg-marmaray text-white border-transparent hover:bg-marmaray'
-          }`}
-        >
-          <Navigation size={14} /> Yol tarifi (OSM)
-        </a>
+        {onPlanTripTo ? (
+          <button
+            type="button"
+            onClick={onPlanTripTo}
+            className={`flex items-center justify-center gap-1.5 rounded-xl border border-line py-2 text-brand hover:bg-mint ${
+              onWalkToStation ? '' : 'col-span-2 bg-marmaray text-white border-transparent hover:bg-marmaray'
+            }`}
+          >
+            <Navigation size={14} /> Yol tarifi
+          </button>
+        ) : (
+          <a
+            href={osmDirectionsUrl(position, station)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={`flex items-center justify-center gap-1.5 rounded-xl border border-line py-2 text-brand hover:bg-mint ${
+              onWalkToStation ? '' : 'col-span-2 bg-marmaray text-white border-transparent hover:bg-marmaray'
+            }`}
+          >
+            <Navigation size={14} /> Yol tarifi
+          </a>
+        )}
       </div>
     </section>
   );
