@@ -25,8 +25,8 @@ export interface MapProviderConfig {
 export const MAP_PROVIDERS: MapProviderConfig[] = [
   {
     id: 'transit',
-    label: 'Standart (Modern Yol)',
-    desc: 'Sade #F1F3F4 zemin · Mavi-gri ana yollar',
+    label: 'Standart (Sade Zemin)',
+    desc: 'Düz #F8F9FA zemin · Arazi gölgesiz vektör',
     kind: 'vector',
     url: '/maps/transit-style.json',
     maxZoom: 19,
