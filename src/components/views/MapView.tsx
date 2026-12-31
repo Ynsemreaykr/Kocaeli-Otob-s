@@ -1243,6 +1243,38 @@ export function MapView() {
         </div>
       )}
 
+      {/* Sol taraftan açılan dar ve dikey Marmaray sefer saatleri penceresi (otobüs sefer penceresiyle aynı) */}
+      {!selectedStop && selectedStation && (
+        <div
+          className={`pointer-events-none absolute bottom-2 left-2 z-[642] flex ${
+            chromeHidden ? 'top-2.5' : routeDetail ? 'top-[158px]' : 'top-[104px]'
+          }`}
+        >
+          <StationInfoCard
+            station={selectedStation}
+            onClose={() => setSelectedStation(null)}
+            onWalkToStation={() => {
+              if (!position) request();
+              setWalkTarget(selectedStation);
+            }}
+            onPlanTripTo={() =>
+              openTripTo({
+                lat: selectedStation.lat,
+                lng: selectedStation.lng,
+                label: `${selectedStation.name} (Marmaray)`,
+              })
+            }
+            onSelectBusStop={(st) => {
+              // Yakındaki otobüs durağına geç: canlı otobüsler gösterilir, güzergâh otomatik çizilmez
+              focusStop(
+                { id: st.id, name: st.name, lat: st.lat, lng: st.lng, inRegion: false, routeCodes: st.routeCodes },
+                { clearExistingRoute: true, quickId: `stop:${st.id}` },
+              );
+            }}
+          />
+        </div>
+      )}
+
       {/* Sol taraftan açılan kompakt seçili durak paneli (hat seçilse bile açık kalır!) */}
       {selectedStop && (
         <div
@@ -1356,30 +1388,7 @@ export function MapView() {
               if (found) setSelectedStop(found);
             }}
           />
-        ) : !selectedStop && selectedStation ? (
-          <StationInfoCard
-            station={selectedStation}
-            onClose={() => setSelectedStation(null)}
-            onWalkToStation={() => {
-              if (!position) request();
-              setWalkTarget(selectedStation);
-            }}
-            onPlanTripTo={() =>
-              openTripTo({
-                lat: selectedStation.lat,
-                lng: selectedStation.lng,
-                label: `${selectedStation.name} (Marmaray)`,
-              })
-            }
-            onSelectBusStop={(st) => {
-              // Yakındaki otobüs durağına geç: canlı otobüsler gösterilir, güzergâh otomatik çizilmez
-              focusStop(
-                { id: st.id, name: st.name, lat: st.lat, lng: st.lng, inRegion: false, routeCodes: st.routeCodes },
-                { clearExistingRoute: true, quickId: `stop:${st.id}` },
-              );
-            }}
-          />
-        ) : !selectedStop ? (
+        ) : !selectedStop && !selectedStation ? (
           <div className="pointer-events-auto inline-flex items-center gap-2">
             <button
               type="button"

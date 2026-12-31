@@ -1,6 +1,6 @@
 'use client';
-import { useEffect, useMemo, useState } from 'react';
-import { Bus, Clock, ExternalLink, Footprints, Heart, Info, Navigation, TrainFront, X } from 'lucide-react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeftRight, Bus, Clock, ExternalLink, Footprints, Heart, Info, Navigation, TrainFront, X } from 'lucide-react';
 import { useLocation } from '@/hooks/useLocation';
 import { useFavorites } from '@/hooks/useFavorites';
 import { findNextDeparture, pickDefaultDayKind, type ScheduleDayKind, type TransitSchedule } from '@/lib/schedule';
@@ -24,10 +24,10 @@ interface MarmarayApiResponse {
 }
 
 /**
- * Tüm Marmaray istasyonları (Gebze, Darıca, Osmangazi, Fatih, Çayırova ve diğerleri) için
- * genel sefer bilgisi, yön seçimi, resmî TCDD bağlantısı ve yakın otobüs durakları kartı.
- * - Doğrulanmış tarife verisi varsa sıradaki kalkışı, kalan süreyi, sonraki 3 seferi ve ilk/son seferi gösterir.
- * - Resmî kaynak erişilemezse sabit sefer aralığı varsayarak saat UYDURMAZ; resmî TCDD bağlantısını sunar.
+ * Tüm Marmaray istasyonları (Gebze, Darıca, Osmangazi, GTÜ-Fatih, Çayırova ve diğerleri) için
+ * otobüs sefer saatleriyle aynı dar, dikey, tek sütunlu ve aşağı kaydırılabilir pencere.
+ * - Üstte başlık, yön değiştirme, gün filtreleri ve sekmeler sabit kalır.
+ * - Yalnızca saat listesi (veya yakın otobüsler) dikey kaydırılır; sıradaki sefer vurgulanıp otomatik görünür alana kayar.
  */
 export function StationInfoCard({
   station,
@@ -48,12 +48,15 @@ export function StationInfoCard({
   const [loading, setLoading] = useState(true);
   const [dirIdx, setDirIdx] = useState(0);
   const [dayKind, setDayKind] = useState<ScheduleDayKind>('weekday');
+  const [tab, setTab] = useState<'schedule' | 'buses'>('schedule');
+  const nextRowRef = useRef<HTMLLIElement | null>(null);
 
   useEffect(() => {
     let active = true;
     const ctrl = new AbortController();
     setLoading(true);
     setDirIdx(0);
+    setTab('schedule');
     fetch(`/api/marmaray/schedule?stationId=${encodeURIComponent(station.id)}`, { signal: ctrl.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((d: MarmarayApiResponse | null) => {
@@ -84,220 +87,267 @@ export function StationInfoCard({
     () => (activeDay ? findNextDeparture(activeDay.departures) : { nextIndex: -1, remainingMinutes: null, first: null, last: null }),
     [activeDay],
   );
-  const upcomingThree = useMemo(() => {
-    if (!activeDay || nextInfo.nextIndex < 0) return [];
-    return activeDay.departures.slice(nextInfo.nextIndex + 1, nextInfo.nextIndex + 4);
-  }, [activeDay, nextInfo.nextIndex]);
+
+  // Pencere açıldığında veya yön/gün değiştiğinde sıradaki sefere otomatik kaydır
+  useEffect(() => {
+    if (tab !== 'schedule' || nextInfo.nextIndex < 0) return;
+    const t = setTimeout(() => {
+      nextRowRef.current?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    }, 60);
+    return () => clearTimeout(t);
+  }, [tab, dirIdx, dayKind, nextInfo.nextIndex, station.id]);
 
   const isFav = fav.isRail('marmaray', station.id);
+  const nearbyCount = info?.nearbyBusStops.length ?? 0;
 
   return (
-    <section
-      aria-label={`${station.name} Marmaray istasyonu`}
-      className="pointer-events-auto card flex max-h-[62dvh] w-full max-w-md flex-col overflow-hidden shadow-lg"
+    <aside
+      aria-label={`${station.name} Marmaray sefer saatleri`}
+      className="pointer-events-auto card flex max-h-full w-[74vw] max-w-[320px] flex-col overflow-hidden shadow-lg md:w-[320px]"
     >
-      {/* Üst başlık */}
-      <div className="flex items-start gap-2.5 border-b border-line bg-white p-3">
-        <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-purple-50 text-marmaray">
-          <TrainFront size={18} />
+      {/* Sabit üst başlık */}
+      <div className="flex items-start gap-2 border-b border-line bg-white px-3 py-2.5">
+        <span className="grid size-8 shrink-0 place-items-center rounded-xl bg-purple-50 text-marmaray">
+          <TrainFront size={16} />
         </span>
         <div className="min-w-0 flex-1">
           <h3 className="truncate text-sm font-bold leading-snug text-ink">{station.name}</h3>
-          <p className="text-xs font-medium text-marmaray">
-            Marmaray · Banliyö Treni
-            {info ? ` · ${info.station.order}/${info.station.totalStations}` : ''}
+          <p className="text-[11px] font-medium text-marmaray">
+            Marmaray{info ? ` · ${info.station.order}/${info.station.totalStations}` : ''}
           </p>
         </div>
         <button
           type="button"
           onClick={() => fav.toggleRail('marmaray', station.id, station.name, station.lat, station.lng, '#7C3AED')}
           aria-label={isFav ? 'Favorilerden çıkar' : 'Favorilere ekle'}
-          className="grid size-8 shrink-0 place-items-center rounded-full hover:bg-purple-50"
+          className="grid size-7 shrink-0 place-items-center rounded-full hover:bg-purple-50"
         >
-          <Heart size={16} className={isFav ? 'fill-danger text-danger' : 'text-muted'} />
+          <Heart size={15} className={isFav ? 'fill-danger text-danger' : 'text-muted'} />
         </button>
         <button
           type="button"
           onClick={onClose}
-          aria-label="İstasyon kartını kapat"
-          className="grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-page"
+          aria-label="Marmaray penceresini kapat"
+          className="grid size-7 shrink-0 place-items-center rounded-full text-muted hover:bg-page"
         >
-          <X size={18} />
+          <X size={16} />
         </button>
       </div>
 
-      {/* Kaydırılabilir içerik: Yönler + Planlanan seferler + Yakın otobüs durakları */}
-      <div className="min-h-0 flex-1 space-y-2.5 overflow-y-auto p-3 text-xs">
-        {/* Tren yönü seçimi */}
-        {directions.length > 0 && (
-          <div className="flex gap-1.5" role="tablist" aria-label="Marmaray yönü">
-            {directions.map((d, i) => (
+      {/* Sabit sekme çubuğu (Sefer saatleri / Yakın otobüsler) */}
+      <div className="grid grid-cols-2 border-b border-line bg-page p-1 text-[11px] font-semibold">
+        <button
+          type="button"
+          onClick={() => setTab('schedule')}
+          className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 transition-colors ${
+            tab === 'schedule' ? 'bg-marmaray text-white shadow-xs' : 'text-muted hover:text-ink'
+          }`}
+        >
+          <Clock size={12} /> Sefer saatleri
+        </button>
+        <button
+          type="button"
+          onClick={() => setTab('buses')}
+          className={`inline-flex items-center justify-center gap-1 rounded-lg py-1.5 transition-colors ${
+            tab === 'buses' ? 'bg-brand text-white shadow-xs' : 'text-muted hover:text-ink'
+          }`}
+        >
+          <Bus size={12} /> Otobüsler{nearbyCount > 0 ? ` (${nearbyCount})` : ''}
+        </button>
+      </div>
+
+      {/* Sabit yön + gün filtreleri (yalnızca Sefer saatleri sekmesinde) */}
+      {tab === 'schedule' && !loading && info?.schedule.status === 'available' && activeDir && (
+        <div className="space-y-1.5 border-b border-line bg-white px-3 py-2 text-[11px]">
+          <div className="flex items-center justify-between gap-1.5">
+            <span className="min-w-0 flex-1 truncate font-bold text-ink">{activeDir.headSign}</span>
+            {directions.length > 1 && (
               <button
-                key={d.direction}
                 type="button"
-                role="tab"
-                aria-selected={dirIdx === i}
-                onClick={() => setDirIdx(i)}
-                className={`min-w-0 flex-1 truncate rounded-xl border px-2.5 py-1.5 text-center text-[11px] font-semibold ${
-                  dirIdx === i ? 'border-marmaray bg-marmaray text-white' : 'border-line bg-white text-ink hover:bg-purple-50'
+                onClick={() => setDirIdx((i) => (i + 1) % directions.length)}
+                className="inline-flex shrink-0 items-center gap-1 rounded-full border border-purple-200 bg-purple-50 px-2 py-0.5 text-[10px] font-semibold text-marmaray hover:bg-purple-100"
+              >
+                <ArrowLeftRight size={11} /> Yön değiştir
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap gap-1">
+            {activeDir.days.map((g) => (
+              <button
+                key={g.kind}
+                type="button"
+                onClick={() => setDayKind(g.kind)}
+                className={`rounded-full px-2 py-0.5 text-[10px] font-semibold transition-colors ${
+                  activeDay?.kind === g.kind
+                    ? 'bg-marmaray text-white'
+                    : 'border border-line bg-page text-ink hover:bg-purple-50'
                 }`}
               >
-                {d.headSign}
+                {g.label}
               </button>
             ))}
           </div>
-        )}
 
-        {/* Planlanan sefer saatleri bölümü */}
-        {loading ? (
-          <p className="py-3 text-center text-muted">Marmaray sefer bilgisi yükleniyor…</p>
-        ) : info?.schedule.status === 'available' && activeDay ? (
-          <div className="space-y-2 rounded-xl border border-purple-200 bg-purple-50/50 p-2.5">
-            <div className="flex flex-wrap gap-1">
-              {activeDir?.days.map((g) => (
-                <button
-                  key={g.kind}
-                  type="button"
-                  onClick={() => setDayKind(g.kind)}
-                  className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                    activeDay.kind === g.kind ? 'bg-marmaray text-white' : 'bg-white text-ink'
-                  }`}
-                >
-                  {g.label}
-                </button>
-              ))}
+          {activeDay && (
+            <div className="flex items-center justify-between text-[10px] text-muted">
+              <span>
+                İlk <b className="text-ink">{nextInfo.first}</b> · Son <b className="text-ink">{nextInfo.last}</b>
+              </span>
+              {nextInfo.nextIndex >= 0 && nextInfo.remainingMinutes != null && (
+                <span className="rounded-full bg-purple-100 px-2 py-0.5 font-bold text-marmaray">
+                  {nextInfo.remainingMinutes === 0 ? 'Şimdi' : `${nextInfo.remainingMinutes} dk sonra`}
+                </span>
+              )}
             </div>
-            {nextInfo.nextIndex >= 0 && (
-              <div className="flex items-center justify-between rounded-lg bg-white px-2.5 py-2">
-                <div>
-                  <p className="text-[10px] text-muted">Sıradaki planlanan kalkış</p>
-                  <p className="text-sm font-bold text-marmaray">{activeDay.departures[nextInfo.nextIndex].time}</p>
-                </div>
-                {nextInfo.remainingMinutes != null && (
-                  <span className="rounded-full bg-purple-100 px-2.5 py-1 text-xs font-bold text-marmaray">
-                    {nextInfo.remainingMinutes === 0 ? 'Şimdi' : `${nextInfo.remainingMinutes} dk sonra`}
-                  </span>
+          )}
+        </div>
+      )}
+
+      {/* Kaydırılabilir içerik: Tek sütunlu kalkış saatleri listesi VEYA yakın otobüs durakları */}
+      <div className="min-h-0 flex-1 overflow-y-auto bg-white">
+        {loading ? (
+          <div className="space-y-1.5 p-3">
+            {[0, 1, 2, 3, 4].map((i) => (
+              <div key={i} className="h-8 animate-pulse rounded-lg bg-page" />
+            ))}
+          </div>
+        ) : tab === 'schedule' ? (
+          info?.schedule.status === 'available' && activeDay ? (
+            <>
+              <ul className="divide-y divide-line" aria-label="Marmaray kalkış saatleri">
+                {activeDay.departures.map((dep, idx) => {
+                  const isNext = idx === nextInfo.nextIndex;
+                  const isPast = nextInfo.nextIndex >= 0 && idx < nextInfo.nextIndex;
+                  return (
+                    <li
+                      key={`${dep.time}-${idx}`}
+                      ref={isNext ? nextRowRef : undefined}
+                      className={`flex items-center justify-between gap-2 px-3 py-2 text-xs ${
+                        isNext
+                          ? 'bg-purple-50 font-bold text-marmaray'
+                          : isPast
+                            ? 'text-muted/55'
+                            : 'text-ink'
+                      }`}
+                    >
+                      <span className="tabular-nums text-[13px] font-semibold">{dep.time}</span>
+                      <div className="flex items-center gap-1.5">
+                        {dep.variant && (
+                          <span className="rounded-full bg-purple-100/70 px-1.5 py-0.5 text-[10px] font-semibold text-marmaray">
+                            {dep.variant}
+                          </span>
+                        )}
+                        {isNext && (
+                          <span className="rounded-full bg-marmaray px-2 py-0.5 text-[10px] font-bold text-white">
+                            {nextInfo.remainingMinutes === 0
+                              ? 'Şimdi'
+                              : nextInfo.remainingMinutes != null
+                                ? `Sıradaki · ${nextInfo.remainingMinutes} dk`
+                                : 'Sıradaki'}
+                          </span>
+                        )}
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+              <div className="space-y-1 border-t border-line bg-page px-3 py-2 text-[10px] text-muted">
+                <p className="leading-snug">
+                  {info.schedule.note || 'Planlanan referans tarifedir; gerçek zamanlı tren konumu değildir.'}
+                </p>
+                {info.officialLinks?.[0] && (
+                  <a
+                    href={info.officialLinks[0].url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-1 font-semibold text-marmaray hover:underline"
+                  >
+                    <Clock size={11} /> TCDD resmî saatlerden doğrula <ExternalLink size={10} />
+                  </a>
                 )}
               </div>
-            )}
-            {upcomingThree.length > 0 && (
-              <p className="text-[11px] text-ink">
-                Sonraki 3 sefer: <b>{upcomingThree.map((u) => u.time).join(' · ')}</b>
+            </>
+          ) : (
+            <div className="space-y-2 p-3 text-xs">
+              <p className="flex items-start gap-1.5 leading-snug text-ink">
+                <Info size={14} className="mt-0.5 shrink-0 text-marmaray" />
+                <span>{info?.schedule.note || 'Marmaray sefer verisi alınamadı.'}</span>
               </p>
-            )}
-            <p className="text-[11px] text-muted">
-              İlk sefer: <b className="text-ink">{nextInfo.first}</b> · Son sefer: <b className="text-ink">{nextInfo.last}</b>
-            </p>
-            <p className="text-[10px] leading-snug text-muted">
-              {info.schedule.note || 'Planlanan referans tarifedir; gerçek zamanlı tren konumu değildir.'}
-            </p>
-            {info.officialLinks?.[0] && (
-              <a
-                href={info.officialLinks[0].url}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[10px] font-semibold text-marmaray hover:underline"
-              >
-                <Clock size={11} /> TCDD resmî saatlerden doğrula <ExternalLink size={10} />
-              </a>
-            )}
-          </div>
-        ) : (
-          <div className="space-y-2 rounded-xl border border-purple-200 bg-purple-50/50 p-2.5">
-            <p className="flex items-start gap-1.5 leading-snug text-ink">
-              <Info size={14} className="mt-0.5 shrink-0 text-marmaray" />
-              <span>
-                {info?.schedule.note ||
-                  'Resmî TCDD Marmaray sefer verisine doğrudan erişilemiyor. Saatler sabit aralık varsayılarak uydurulmaz.'}
-              </span>
-            </p>
-            <div className="flex flex-wrap gap-1.5">
-              {(info?.officialLinks ?? [
-                { label: 'TCDD Nereden Nereye Sorgulama', url: 'https://www.tcddtasimacilik.gov.tr/marmaray/tr/neredennereye' },
-              ]).map((lnk) => (
+              {info?.officialLinks?.[0] && (
                 <a
-                  key={lnk.url}
-                  href={lnk.url}
+                  href={info.officialLinks[0].url}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1 rounded-lg bg-marmaray px-2.5 py-1.5 text-[11px] font-semibold text-white hover:opacity-95"
+                  className="inline-flex items-center gap-1 rounded-lg bg-marmaray px-2.5 py-1.5 text-[11px] font-semibold text-white"
                 >
-                  <Clock size={12} /> {lnk.label} <ExternalLink size={11} />
+                  <Clock size={12} /> {info.officialLinks[0].label} <ExternalLink size={11} />
                 </a>
-              ))}
+              )}
             </div>
-            <p className="text-[10px] text-muted">
-              Gerçek zamanlı Marmaray tren konumu bu sürümde desteklenmemektedir.
-            </p>
-          </div>
-        )}
-
-        {/* Yakındaki otobüs durakları (otobüs aktarma bağlantıları — güzergâh otomatik çizilmez) */}
-        {info && info.nearbyBusStops.length > 0 && (
-          <div className="space-y-1.5">
-            <p className="flex items-center gap-1 font-bold text-ink">
-              <Bus size={13} className="text-brand" /> Yakındaki otobüs durakları
-            </p>
-            <ul className="space-y-1">
-              {info.nearbyBusStops.map((st) => (
-                <li key={st.id} className="flex items-center gap-2 rounded-xl border border-line bg-page px-2.5 py-1.5">
-                  <div className="min-w-0 flex-1">
-                    <p className="truncate font-semibold text-ink">{st.name}</p>
-                    <p className="truncate text-[10px] text-muted">
-                      Durak {st.id} · ~{st.distanceMeters} m
-                      {st.routeCodes.length > 0 ? ` · ${st.routeCodes.slice(0, 6).join(', ')}` : ''}
-                    </p>
-                  </div>
-                  {onSelectBusStop && (
-                    <button
-                      type="button"
-                      onClick={() => onSelectBusStop(st)}
-                      className="shrink-0 rounded-lg bg-mint px-2.5 py-1 text-[11px] font-semibold text-brand hover:bg-brand hover:text-white"
-                    >
-                      Otobüsler
-                    </button>
-                  )}
-                </li>
-              ))}
-            </ul>
-          </div>
+          )
+        ) : info && info.nearbyBusStops.length > 0 ? (
+          <ul className="divide-y divide-line p-1.5 text-xs">
+            {info.nearbyBusStops.map((st) => (
+              <li key={st.id} className="flex items-center gap-2 px-1.5 py-2">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate font-semibold text-ink">{st.name}</p>
+                  <p className="truncate text-[10px] text-muted">
+                    Durak {st.id} · ~{st.distanceMeters} m
+                    {st.routeCodes.length > 0 ? ` · ${st.routeCodes.slice(0, 6).join(', ')}` : ''}
+                  </p>
+                </div>
+                {onSelectBusStop && (
+                  <button
+                    type="button"
+                    onClick={() => onSelectBusStop(st)}
+                    className="shrink-0 rounded-lg bg-mint px-2 py-1 text-[11px] font-semibold text-brand hover:bg-brand hover:text-white"
+                  >
+                    Otobüsler
+                  </button>
+                )}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="p-4 text-center text-xs text-muted">600 m içinde kayıtlı otobüs durağı bulunamadı.</p>
         )}
       </div>
 
-      {/* Alt yol tarifi butonları — uygulama içi harita üzerinden */}
-      <div className="grid grid-cols-2 gap-2 border-t border-line bg-white p-2.5 text-xs font-semibold">
+      {/* Sabit alt yol tarifi çubuğu — uygulama içi harita üzerinden */}
+      <div className="grid grid-cols-2 gap-1.5 border-t border-line bg-white p-2 text-[11px] font-semibold">
         {onWalkToStation && (
           <button
             type="button"
             onClick={onWalkToStation}
-            className="flex items-center justify-center gap-1.5 rounded-xl bg-marmaray py-2 text-white"
+            className="flex items-center justify-center gap-1 rounded-xl bg-marmaray py-1.5 text-white"
           >
-            <Footprints size={14} /> Yürüyüş rotası
+            <Footprints size={13} /> Yürüyüş rotası
           </button>
         )}
         {onPlanTripTo ? (
           <button
             type="button"
             onClick={onPlanTripTo}
-            className={`flex items-center justify-center gap-1.5 rounded-xl border border-line py-2 text-brand hover:bg-mint ${
-              onWalkToStation ? '' : 'col-span-2 bg-marmaray text-white border-transparent hover:bg-marmaray'
+            className={`flex items-center justify-center gap-1 rounded-xl border border-line py-1.5 text-brand hover:bg-mint ${
+              onWalkToStation ? '' : 'col-span-2 bg-marmaray text-white border-transparent'
             }`}
           >
-            <Navigation size={14} /> Yol tarifi
+            <Navigation size={13} /> Yol tarifi
           </button>
         ) : (
           <a
             href={osmDirectionsUrl(position, station)}
             target="_blank"
             rel="noopener noreferrer"
-            className={`flex items-center justify-center gap-1.5 rounded-xl border border-line py-2 text-brand hover:bg-mint ${
-              onWalkToStation ? '' : 'col-span-2 bg-marmaray text-white border-transparent hover:bg-marmaray'
+            className={`flex items-center justify-center gap-1 rounded-xl border border-line py-1.5 text-brand hover:bg-mint ${
+              onWalkToStation ? '' : 'col-span-2 bg-marmaray text-white border-transparent'
             }`}
           >
-            <Navigation size={14} /> Yol tarifi
+            <Navigation size={13} /> Yol tarifi
           </a>
         )}
       </div>
-    </section>
+    </aside>
   );
 }
