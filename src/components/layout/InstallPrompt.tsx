@@ -66,7 +66,7 @@ export function InstallPrompt() {
             <span className="min-w-0 flex-1">
               <span className="block truncate text-xs font-bold text-ink">Ana ekrana kısayol ekle</span>
               <span className="block truncate text-[11px] text-muted">
-                {evt ? 'Tek dokunuşla uygulama gibi kullanın' : 'Hızlı erişim için ana ekrana sabitleyin'}
+                Hızlı erişim için ana ekranınıza sabitleyin
               </span>
             </span>
           </button>
@@ -75,7 +75,7 @@ export function InstallPrompt() {
             onClick={handleInstallClick}
             className="shrink-0 rounded-full bg-brand px-3 py-1.5 text-[11px] font-semibold text-white hover:opacity-95"
           >
-            Ekle
+            Kısayol ekle
           </button>
           <button
             type="button"
@@ -95,7 +95,7 @@ export function InstallPrompt() {
               </span>
             ) : (
               <span>
-                Tarayıcı menüsünü (<b>⋮</b>) açın ve <b>Ana ekrana ekle</b> veya <b>Uygulamayı yükle</b> seçeneğine dokunun.
+                Tarayıcı menüsünü (<b>⋮</b>) açın ve <b>Ana ekrana ekle</b> seçeneğine dokunun.
               </span>
             )}
           </div>
