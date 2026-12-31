@@ -148,16 +148,6 @@ export function MapView() {
   const [tripLoading, setTripLoading] = useState(false);
   const [tripError, setTripError] = useState<string | null>(null);
 
-  useEffect(() => {
-    window.dispatchEvent(new CustomEvent('kz-chrome-toggle', { detail: { hidden: chromeHidden } }));
-  }, [chromeHidden]);
-
-  useEffect(() => {
-    return () => {
-      window.dispatchEvent(new CustomEvent('kz-chrome-toggle', { detail: { hidden: false } }));
-    };
-  }, []);
-
   const viewport = useViewportStops(interaction.stopMinZoom);
   const viewportStops = viewport.stops;
 
@@ -830,13 +820,7 @@ export function MapView() {
   }, [routeDetail, activeRouteDir?.direction, selectedDirection]);
 
   return (
-    <div
-      className={`relative min-h-[440px] overflow-hidden ${
-        chromeHidden
-          ? 'h-[calc(100dvh-68px-env(safe-area-inset-bottom))]'
-          : 'h-[calc(100dvh-65px-68px-env(safe-area-inset-bottom))]'
-      }`}
-    >
+    <div className="relative h-[calc(100dvh-65px-68px-env(safe-area-inset-bottom))] min-h-[440px] overflow-hidden">
       <TransitMap
         className="h-full w-full"
         center={DEFAULT_REGION.center}
@@ -906,7 +890,7 @@ export function MapView() {
             return;
           }
           setSelectedBusId(null);
-          // Boş harita alanına tek tık: üst başlık (bildirim çubuğu) ve hat/durak arama çubuğunu gizle / göster
+          // Boş harita alanına tek tık: yalnızca arama çubuğu ve hızlı erişim çubuğunu gizle / göster (üst başlık sabit kalır)
           setChromeHidden((h) => !h);
         }}
         onBoundsChange={viewport.onBoundsChange}

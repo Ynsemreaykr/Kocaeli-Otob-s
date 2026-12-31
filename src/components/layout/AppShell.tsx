@@ -1,6 +1,6 @@
 'use client';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect } from 'react';
 import { LocationProvider } from '@/hooks/useLocation';
 import { Header } from './Header';
 import { BottomNav } from './BottomNav';
@@ -10,22 +10,6 @@ import { InstallPrompt } from './InstallPrompt';
 export function AppShell({ children }: { children: React.ReactNode }) {
   const path = usePathname();
   const fullBleed = path === '/' || path === '/harita' || path.startsWith('/hatlar/');
-  const [headerHidden, setHeaderHidden] = useState(false);
-
-  // Sayfa değiştiğinde üst başlığı her zaman görünür yap
-  useEffect(() => {
-    setHeaderHidden(false);
-  }, [path]);
-
-  // Harita boş alan tıklamasıyla üst başlığı gizle / göster
-  useEffect(() => {
-    const onToggle = (e: Event) => {
-      const hidden = Boolean((e as CustomEvent<{ hidden?: boolean }>).detail?.hidden);
-      setHeaderHidden(hidden);
-    };
-    window.addEventListener('kz-chrome-toggle', onToggle);
-    return () => window.removeEventListener('kz-chrome-toggle', onToggle);
-  }, []);
 
   useEffect(() => {
     if (!('serviceWorker' in navigator)) return;
@@ -43,7 +27,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   return (
     <LocationProvider>
       <div className="mx-auto flex min-h-dvh w-full max-w-5xl flex-col md:border-x md:border-line">
-        {!headerHidden && <Header />}
+        <Header />
         <ConnectionBanner />
         <main className={fullBleed ? 'relative flex-1' : 'flex-1 px-4 pt-3 pb-nav md:px-6'}>{children}</main>
         <InstallPrompt />
