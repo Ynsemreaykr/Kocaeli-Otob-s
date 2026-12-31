@@ -140,6 +140,8 @@ export function MapView() {
   const [tripPicking, setTripPicking] = useState<'from' | 'to' | null>(null);
   const [tripPlan, setTripPlan] = useState<TripPlanResponse | null>(null);
   const [tripAltIdx, setTripAltIdx] = useState(0);
+  const [tripActive, setTripActive] = useState(false);
+  const [tripStepIdx, setTripStepIdx] = useState(0);
   const [tripLoading, setTripLoading] = useState(false);
   const [tripError, setTripError] = useState<string | null>(null);
 
@@ -198,6 +200,8 @@ export function MapView() {
     setTripOpen(false);
     setTripPicking(null);
     setTripPlan(null);
+    setTripActive(false);
+    setTripStepIdx(0);
     setTripError(null);
   }, []);
 
@@ -1117,28 +1121,35 @@ export function MapView() {
             userPosition={position}
             plan={tripPlan}
             selectedAltIdx={tripAltIdx}
+            activeTrip={tripActive}
+            activeStepIdx={tripStepIdx}
             loading={tripLoading}
             error={tripError}
             onChangeFrom={(pt) => {
               setTripFrom(pt);
               setTripPlan(null);
+              setTripActive(false);
             }}
             onChangeTo={(pt) => {
               setTripTo(pt);
               setTripPlan(null);
+              setTripActive(false);
             }}
             onSwap={() => {
               setTripFrom(tripTo);
               setTripTo(tripFrom);
               setTripPlan(null);
+              setTripActive(false);
             }}
             onChangeMode={(m) => {
               setTripMode(m);
               setTripPlan(null);
+              setTripActive(false);
             }}
             onChangeDepartureTime={(t) => {
               setTripDepartureTime(t);
               setTripPlan(null);
+              setTripActive(false);
             }}
             onPickOnMap={(f) => setTripPicking(f)}
             onUseGpsForFrom={() => {
@@ -1149,7 +1160,31 @@ export function MapView() {
                 request();
               }
             }}
-            onSelectAlt={(idx) => setTripAltIdx(idx)}
+            onSelectAlt={(idx) => {
+              setTripAltIdx(idx);
+              setTripActive(false);
+              setTripStepIdx(0);
+            }}
+            onStartTrip={() => {
+              const leg0 = activeTripAlt?.legs[0];
+              setTripActive(true);
+              setTripStepIdx(0);
+              if (!position) request();
+              if (leg0) {
+                setFocusTarget({ lat: leg0.from.lat, lng: leg0.from.lng, zoom: 16, key: `tstep-0-${Date.now()}` });
+              }
+            }}
+            onStopTrip={() => {
+              setTripActive(false);
+              setTripStepIdx(0);
+            }}
+            onStepChange={(idx) => {
+              setTripStepIdx(idx);
+              const leg = activeTripAlt?.legs[idx];
+              if (leg) {
+                setFocusTarget({ lat: leg.from.lat, lng: leg.from.lng, zoom: 16, key: `tstep-${idx}-${Date.now()}` });
+              }
+            }}
             onSubmit={runTripPlan}
             onClose={toggleTripPlanner}
           />

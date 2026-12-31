@@ -4,18 +4,24 @@ import {
   AlertTriangle,
   ArrowUpDown,
   Bus,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   Crosshair,
   Footprints,
   MapPin,
   Navigation,
+  Play,
   Search,
+  Square,
   TrainFront,
   TramFront,
+  Wallet,
   X,
 } from 'lucide-react';
 import type { SearchResultItem } from '@/app/api/search/route';
 import type { LatLng } from '@/lib/types';
+import { FARE_PROFILES, formatTRY, type FareProfile } from '@/config/fares';
 import type { TripAlternativeTag, TripMode, TripPlanResponse, TripPoint } from '@/lib/trip';
 import { formatDistance } from '@/lib/geo';
 
@@ -34,6 +40,9 @@ export interface TripPlannerPanelProps {
   userPosition: LatLng | null;
   plan: TripPlanResponse | null;
   selectedAltIdx: number;
+  /** "Başla" ile aktif adım adım yolculuk rehberi açık mı? */
+  activeTrip: boolean;
+  activeStepIdx: number;
   loading: boolean;
   error: string | null;
   onChangeFrom: (pt: TripPoint | null) => void;
@@ -44,6 +53,9 @@ export interface TripPlannerPanelProps {
   onPickOnMap: (field: 'from' | 'to' | null) => void;
   onUseGpsForFrom: () => void;
   onSelectAlt: (idx: number) => void;
+  onStartTrip: () => void;
+  onStopTrip: () => void;
+  onStepChange: (idx: number) => void;
   onSubmit: () => void;
   onClose: () => void;
 }
@@ -184,6 +196,8 @@ export function TripPlannerPanel({
   pickingField,
   plan,
   selectedAltIdx,
+  activeTrip,
+  activeStepIdx,
   loading,
   error,
   onChangeFrom,
@@ -194,11 +208,135 @@ export function TripPlannerPanel({
   onPickOnMap,
   onUseGpsForFrom,
   onSelectAlt,
+  onStartTrip,
+  onStopTrip,
+  onStepChange,
   onSubmit,
   onClose,
 }: TripPlannerPanelProps) {
   const [timeMode, setTimeMode] = useState<'now' | 'planned'>(departureTime ? 'planned' : 'now');
+  const [fareProfile, setFareProfile] = useState<FareProfile>('full');
   const activeAlt = plan?.alternatives[selectedAltIdx] ?? plan?.alternatives[0] ?? null;
+
+  const formatAltFare = (alt: NonNullable<typeof activeAlt>) => {
+    const amt = alt.totalFare?.[fareProfile] ?? 0;
+    if (amt === 0 && !alt.hasUnpricedLeg) return 'Ücretsiz';
+    if (amt === 0 && alt.hasUnpricedLeg) return 'Marmaray tarifesi';
+    return alt.hasUnpricedLeg ? `${formatTRY(amt)} + Marmaray` : formatTRY(amt);
+  };
+
+  // Aktif yolculuk ("Başla") görünümü: kompakt adım adım rehber
+  if (activeTrip && activeAlt) {
+    const legs = activeAlt.legs;
+    const step = legs[activeStepIdx] ?? legs[0];
+    return (
+      <aside
+        aria-label="Aktif yolculuk rehberi"
+        className="pointer-events-auto flex max-h-full w-[78vw] max-w-[340px] flex-col overflow-hidden rounded-2xl border border-brand/30 bg-white shadow-lg md:w-[350px]"
+      >
+        <div className="flex shrink-0 items-center justify-between border-b border-line bg-brand px-3 py-2.5 text-white">
+          <div className="min-w-0">
+            <p className="text-[11px] text-white/80">
+              Adım {activeStepIdx + 1} / {legs.length}
+              {activeAlt.totalDurationMinutes != null ? ` · Toplam ~${activeAlt.totalDurationMinutes} dk` : ''}
+            </p>
+            <h2 className="truncate text-xs font-bold">
+              {from?.label} → {to?.label}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={onStopTrip}
+            className="inline-flex shrink-0 items-center gap-1 rounded-full bg-white/15 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-white/25"
+          >
+            <Square size={11} className="fill-white" /> Bitir
+          </button>
+        </div>
+
+        <div className="space-y-3 p-3 text-xs">
+          {step && (
+            <div
+              className="rounded-xl border border-line bg-page p-3"
+              style={{ borderLeft: `4px solid ${step.color}` }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span className="inline-flex items-center gap-1.5 font-bold text-ink">
+                  {step.mode === 'walk' ? (
+                    <>
+                      <Footprints size={14} className="text-blue-600" /> Yürüyüş
+                    </>
+                  ) : (
+                    <>
+                      <span
+                        style={{ background: step.color }}
+                        className="rounded px-1.5 py-0.5 text-[11px] font-bold text-white"
+                      >
+                        {step.routeCode}
+                      </span>
+                      <span className="truncate">{step.headSign}</span>
+                    </>
+                  )}
+                </span>
+                {step.durationMinutes != null && (
+                  <span className="shrink-0 font-extrabold text-brand">~{step.durationMinutes} dk</span>
+                )}
+              </div>
+              <p className="mt-1.5 font-semibold text-ink">
+                {step.from.label} → {step.to.label}
+              </p>
+              <p className="mt-0.5 text-[11px] text-muted">
+                {step.stopCount ? `${step.stopCount} durak · ` : ''}
+                {step.distanceMeters != null ? formatDistance(step.distanceMeters) : ''}
+                {step.mode !== 'walk' && step.fare ? ` · ${formatTRY(step.fare[fareProfile])}` : ''}
+                {step.mode === 'marmaray' ? ' · Marmaray tarifesi' : ''}
+              </p>
+              {step.departureNote && (
+                <p className="mt-1 text-[11px] font-semibold text-brand">{step.departureNote}</p>
+              )}
+            </div>
+          )}
+
+          {/* Tarife özeti */}
+          <div className="flex items-center justify-between rounded-xl border border-line bg-white px-3 py-2 text-[11px]">
+            <span className="inline-flex items-center gap-1 text-muted">
+              <Wallet size={13} className="text-brand" />
+              Tahmini ücret ({FARE_PROFILES.find((p) => p.id === fareProfile)?.label}):
+            </span>
+            <b className="text-ink">{formatAltFare(activeAlt)}</b>
+          </div>
+
+          {/* Önceki / Sonraki adım kontrolleri */}
+          <div className="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              disabled={activeStepIdx <= 0}
+              onClick={() => onStepChange(activeStepIdx - 1)}
+              className="inline-flex items-center justify-center gap-1 rounded-xl border border-line bg-white py-2 text-xs font-semibold text-ink hover:bg-page disabled:opacity-40"
+            >
+              <ChevronLeft size={14} /> Önceki
+            </button>
+            {activeStepIdx < legs.length - 1 ? (
+              <button
+                type="button"
+                onClick={() => onStepChange(activeStepIdx + 1)}
+                className="inline-flex items-center justify-center gap-1 rounded-xl bg-brand py-2 text-xs font-semibold text-white"
+              >
+                Sonraki <ChevronRight size={14} />
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={onStopTrip}
+                className="inline-flex items-center justify-center gap-1 rounded-xl bg-brand py-2 text-xs font-semibold text-white"
+              >
+                Yolculuğu bitir
+              </button>
+            )}
+          </div>
+        </div>
+      </aside>
+    );
+  }
 
   return (
     <aside
@@ -362,6 +500,32 @@ export function TripPlannerPanel({
         {/* Alternatif kartları */}
         {!loading && plan && plan.alternatives.length > 0 && (
           <>
+            {/* Yolcu ücret tarifesi seçici: Tam / Öğrenci / Öğretmen / 60+ */}
+            <div className="space-y-1">
+              <div className="flex items-center justify-between text-[10px] font-semibold text-muted">
+                <span className="inline-flex items-center gap-1">
+                  <Wallet size={11} className="text-brand" /> Ücret tarifesi
+                </span>
+                <span>UKOME referans</span>
+              </div>
+              <div className="grid grid-cols-4 gap-1 rounded-xl bg-page p-1" role="tablist" aria-label="Ücret tarifesi seçimi">
+                {FARE_PROFILES.map((fp) => (
+                  <button
+                    key={fp.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={fareProfile === fp.id}
+                    onClick={() => setFareProfile(fp.id)}
+                    className={`rounded-lg py-1 text-[11px] font-semibold transition-colors ${
+                      fareProfile === fp.id ? 'bg-brand text-white shadow-xs' : 'text-ink hover:bg-mint'
+                    }`}
+                  >
+                    {fp.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             <div className="space-y-1.5">
               {plan.alternatives.map((alt, idx) => {
                 const selected = idx === selectedAltIdx;
@@ -398,9 +562,12 @@ export function TripPlannerPanel({
                           </span>
                         )}
                       </div>
-                      <span className="shrink-0 text-sm font-extrabold text-brand">
-                        {alt.totalDurationMinutes != null ? `~${alt.totalDurationMinutes} dk` : 'Süre belirsiz'}
-                      </span>
+                      <div className="shrink-0 text-right">
+                        <span className="block text-sm font-extrabold leading-tight text-brand">
+                          {alt.totalDurationMinutes != null ? `~${alt.totalDurationMinutes} dk` : 'Süre belirsiz'}
+                        </span>
+                        <span className="block text-[11px] font-bold text-ink">{formatAltFare(alt)}</span>
+                      </div>
                     </div>
 
                     {/* Kullanılan hat rozetleri */}
@@ -439,9 +606,16 @@ export function TripPlannerPanel({
               })}
             </div>
 
-            {/* Seçili alternatifin adım adım detayları */}
+            {/* Seçili alternatifin Başla aksiyonu + adım adım detayları */}
             {activeAlt && (
-              <div className="space-y-1.5 border-t border-line pt-2.5">
+              <div className="space-y-2 border-t border-line pt-2.5">
+                <button
+                  type="button"
+                  onClick={onStartTrip}
+                  className="inline-flex w-full items-center justify-center gap-1.5 rounded-xl bg-brand py-2.5 text-xs font-bold text-white shadow-xs hover:opacity-95"
+                >
+                  <Play size={14} className="fill-white" /> Başla ({formatAltFare(activeAlt)})
+                </button>
                 <p className="text-[11px] font-bold text-ink">Yolculuk adımları</p>
                 <ol className="space-y-1.5">
                   {activeAlt.legs.map((leg) => (
@@ -470,6 +644,7 @@ export function TripPlannerPanel({
                         </span>
                         <span className="shrink-0 text-[11px] font-bold text-brand">
                           {leg.durationMinutes != null ? `~${leg.durationMinutes} dk` : '—'}
+                          {leg.mode !== 'walk' && leg.fare ? ` · ${formatTRY(leg.fare[fareProfile])}` : ''}
                         </span>
                       </div>
                       <p className="mt-0.5 text-[11px] text-muted">

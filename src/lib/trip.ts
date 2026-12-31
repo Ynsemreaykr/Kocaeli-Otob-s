@@ -1,4 +1,5 @@
 import type { LatLng } from './types';
+import type { FareTable } from '@/config/fares';
 
 export type TripMode = 'transit' | 'walk';
 export type TripLegMode = 'walk' | 'bus' | 'tram' | 'marmaray';
@@ -38,6 +39,8 @@ export interface TripLeg {
   waitSource?: 'live' | 'scheduled' | 'unverified';
   /** Planlanan veya canlı kalkış saati/notu (ör. "14:15" veya "4 dk (canlı)"). */
   departureNote?: string;
+  /** Profil bazlı tahmini biniş ücreti (TL). Marmaray için null. */
+  fare?: FareTable | null;
 }
 
 export interface TripAlternative {
@@ -54,6 +57,10 @@ export interface TripAlternative {
   keyPoints: (TripPoint & { role: 'origin' | 'destination' | 'board' | 'alight' | 'transfer' })[];
   /** Toplam bekleme süresi (dakika). */
   totalWaitMinutes: number | null;
+  /** Profil bazlı toplam tahmini Kocaeli toplu taşıma ücreti (TL). */
+  totalFare: FareTable;
+  /** Marmaray bacağı içeriyorsa ücretin üstüne TCDD kademeli tarifesi eklenir. */
+  hasUnpricedLeg: boolean;
   /** Marmaray veya ORS eksikliği varsa kesin süre garanti edilmez. */
   hasUnverifiedData: boolean;
   notes: string[];

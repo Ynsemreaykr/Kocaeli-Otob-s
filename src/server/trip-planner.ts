@@ -1,5 +1,6 @@
 import 'server-only';
 import { COLORS } from '@/config/app';
+import { FARE_META, getLegFare, type FareTable } from '@/config/fares';
 import { distanceMeters } from '@/lib/geo';
 import { findNextDeparture, getIstanbulNow, parseDepartureTime, pickDefaultDayKind } from '@/lib/schedule';
 import type {
@@ -656,6 +657,8 @@ export async function planTrip(req: TripPlanRequest): Promise<TripPlanResponse> 
         { ...req.to, role: 'destination' },
       ],
       totalWaitMinutes: 0,
+      totalFare: { full: 0, student: 0, teacher: 0, senior60: 0 },
+      hasUnpricedLeg: false,
       hasUnverifiedData: Boolean(walkLeg.geometryUnavailable),
       notes: walkLeg.geometryUnavailable
         ? ['OpenRouteService üzerinden gerçek yürüyüş rotası alınamadı; sahte süre üretilmedi.']
@@ -707,6 +710,8 @@ export async function planTrip(req: TripPlanRequest): Promise<TripPlanResponse> 
       let totalWalkMeters = 0;
       let totalWalkMin = 0;
       let walkMissing = false;
+      const totalFare: FareTable = { full: 0, student: 0, teacher: 0, senior60: 0 };
+      let hasUnpricedLeg = false;
 
       const firstLine = graph.lines[cand.rides[0].lineIdx];
       const firstBoardNode = graph.nodes.get(firstLine.stopIds[cand.rides[0].boardPos])!;
@@ -776,6 +781,16 @@ export async function planTrip(req: TripPlanRequest): Promise<TripPlanResponse> 
           keyPoints.push({ ...alightPt, role: 'alight' });
         }
 
+        const legFare = getLegFare(line.mode, line.routeCode);
+        if (legFare) {
+          totalFare.full += legFare.full;
+          totalFare.student += legFare.student;
+          totalFare.teacher += legFare.teacher;
+          totalFare.senior60 += legFare.senior60;
+        } else {
+          hasUnpricedLeg = true;
+        }
+
         legs.push({
           id: `alt-${altIdx}-ride-${i}`,
           mode: line.mode as TripLegMode,
@@ -793,6 +808,7 @@ export async function planTrip(req: TripPlanRequest): Promise<TripPlanResponse> 
           waitMinutes,
           waitSource,
           departureNote,
+          fare: legFare,
         });
 
         // Aktarma varsa yürüyüş bacağı ekle
@@ -840,6 +856,10 @@ export async function planTrip(req: TripPlanRequest): Promise<TripPlanResponse> 
       if (walkMissing) {
         notes.push('Bazı yürüyüş bölümleri için OpenRouteService rotası alınamadı; kuş uçuşu süre eklenmedi.');
       }
+      if (hasUnpricedLeg) {
+        notes.push('Marmaray ücreti durak sayısına göre TCDD kademeli tarifesinden ayrı hesaplanır.');
+      }
+      notes.push(FARE_META.disclaimer);
 
       const hasMarmaray = legs.some((l) => l.mode === 'marmaray');
       const totalDurationMinutes = hasMarmaray || walkMissing ? null : totalRideMin + totalWalkMin + totalWaitMin;
@@ -853,6 +873,8 @@ export async function planTrip(req: TripPlanRequest): Promise<TripPlanResponse> 
         transferPoints,
         keyPoints,
         totalWaitMinutes: hasWait ? totalWaitMin : null,
+        totalFare,
+        hasUnpricedLeg,
         hasUnverifiedData,
         notes,
         legs,
