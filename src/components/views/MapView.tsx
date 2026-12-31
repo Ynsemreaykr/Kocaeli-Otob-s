@@ -1,7 +1,7 @@
 'use client';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeftRight, Bus, Clock, Construction, Footprints, Info, MapPin, Navigation, Route, SlidersHorizontal, Store, TrainFront, TramFront, X } from 'lucide-react';
 import type { Arrival, Business, LatLng, OperatorKind, RouteDetail, RouteSummary, Stop, Vehicle } from '@/lib/types';
 import type { RailNetwork, RailStation } from '@/lib/rail';
@@ -277,6 +277,11 @@ export function MapView() {
     setActiveQuickId((prev) => (prev?.startsWith('route:') ? activeRegionalGroup.id : prev));
   }, [activeRegionalGroup.id]);
 
+  const positionRef = useRef(position);
+  positionRef.current = position;
+  const manualOriginRef = useRef(manualOrigin);
+  manualOriginRef.current = manualOrigin;
+
   // Durak odakla + isteğe bağlı olarak "Durağa git" modunu etkinleştir
   const focusStop = useCallback(
     (stop: Stop, opts?: { clearExistingRoute?: boolean; enableGoTo?: boolean; quickId?: string | null }) => {
@@ -295,19 +300,34 @@ export function MapView() {
       if (opts?.enableGoTo) {
         setGoToStopMode(true);
         setWalkTarget(stop);
-        if (!position && !manualOrigin) request();
+        if (!positionRef.current && !manualOriginRef.current) request();
       }
     },
-    [position, manualOrigin, request],
+    [request],
   );
 
-  // URL parametreleriyle (Favoriler sayfasından) doğrudan açılış: ?durak=60512, ?durak=60512&git=1, ?hat=480, ?istasyon=marmaray:gebze
+  // URL parametreleriyle (Favoriler / Hat detay sayfasından) tek seferlik açılış: ?durak=60512, ?durak=60512&git=1, ?hat=480, ?istasyon=marmaray:gebze
+  // ÖNEMLİ: Tek seferlik tüketilir ve URL'den temizlenir; böylece GPS güncellemelerinde veya panel kapatıldıktan sonra durak tekrar otomatik açılmaz.
   const queryStopId = searchParams.get('durak');
   const queryGoTo = searchParams.get('git') === '1';
   const queryRoute = searchParams.get('hat');
   const queryStation = searchParams.get('istasyon');
+  const consumedQueryRef = useRef('');
 
   useEffect(() => {
+    const qKey = `${queryRoute ?? ''}|${queryStation ?? ''}|${queryStopId ?? ''}|${queryGoTo ? '1' : '0'}`;
+    if (!queryRoute && !queryStation && !queryStopId) {
+      consumedQueryRef.current = '';
+      return;
+    }
+    if (consumedQueryRef.current === qKey) return;
+    consumedQueryRef.current = qKey;
+
+    // Tek seferlik sorgu parametrelerini adres çubuğundan temizle
+    if (typeof window !== 'undefined' && window.location.search) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+
     if (queryRoute) {
       resetAllTracking();
       setActiveQuickId(`route:${queryRoute}`);
@@ -347,7 +367,8 @@ export function MapView() {
       return;
     }
     if (!queryStopId || !/^\d{1,8}$/.test(queryStopId)) return;
-    fetch(`/api/stops/${queryStopId}/arrivals`)
+    const ctrl = new AbortController();
+    fetch(`/api/stops/${queryStopId}/arrivals`, { signal: ctrl.signal })
       .then((r) => (r.ok ? r.json() : null))
       .then((env) => {
         const st = env?.data?.stop;
@@ -359,6 +380,7 @@ export function MapView() {
         }
       })
       .catch(() => {});
+    return () => ctrl.abort();
   }, [queryStopId, queryGoTo, queryRoute, queryStation, resetAllTracking, selectRoute, focusStop]);
 
   // Canlı araç yoklama URL'si:
