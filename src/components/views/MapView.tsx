@@ -383,18 +383,24 @@ export function MapView() {
     return () => ctrl.abort();
   }, [queryStopId, queryGoTo, queryRoute, queryStation, resetAllTracking, selectRoute, focusStop]);
 
+  const activeRouteDir = useMemo(() => {
+    if (!routeDetail?.directions.length) return null;
+    return routeDetail.directions.find((d) => d.direction === selectedDirection) ?? routeDetail.directions[0];
+  }, [routeDetail, selectedDirection]);
+
   // Canlı araç yoklama URL'si:
-  // - Hat seçiliyse: yalnızca o hattın seçili yönünün canlı araçları
+  // - Hat seçiliyse: yalnızca o hattın aktif tek yönünün canlı araçları (gidiş+dönüş birlikte sorgulanmaz)
   // - Durak seçiliyse (veya Durağa git modunda durak seçiliyse): arka plan grup sorgusunu DURDUR (yalnızca StopDrawer o durağı sorgular!)
   // - Aksi halde: aktif bölgesel otobüs grubu (varsayılan: Kirazpınar Otobüsleri)
   const liveUrl = useMemo(() => {
     if (!layers.buses) return null;
     if (routeCode) {
-      return `/api/routes/${encodeURIComponent(routeCode)}/vehicles${selectedDirection ? `?direction=${selectedDirection}` : ''}`;
+      const dir = activeRouteDir?.direction ?? selectedDirection ?? '0';
+      return `/api/routes/${encodeURIComponent(routeCode)}/vehicles?direction=${encodeURIComponent(dir)}`;
     }
     if (selectedStop) return null;
     return activeRegionalGroup.vehiclesApiUrl;
-  }, [layers.buses, routeCode, selectedDirection, selectedStop, activeRegionalGroup]);
+  }, [layers.buses, routeCode, activeRouteDir?.direction, selectedDirection, selectedStop, activeRegionalGroup]);
 
   const live = useLivePoll<Vehicle[]>(liveUrl);
   const isLive = live.env?.status === 'live' && !live.clientError;
@@ -629,22 +635,15 @@ export function MapView() {
       }
       return out;
     }
-    if (layers.routes && routeDetail) {
-      const dirs = selectedDirection
-        ? routeDetail.directions.filter((d) => d.direction === selectedDirection)
-        : routeDetail.directions;
-      for (const d of dirs) {
-        if (d.geometry && d.geometry.length > 1) {
-          out.push({
-            id: `route-${routeDetail.code}-${d.direction}`,
-            points: d.geometry,
-            color: routeDetail.operator.color,
-            weight: 5,
-            dashed: Boolean(d.geometryEstimated),
-            casing: true,
-          });
-        }
-      }
+    if (layers.routes && routeDetail && activeRouteDir?.geometry && activeRouteDir.geometry.length > 1) {
+      out.push({
+        id: `route-${routeDetail.code}-${activeRouteDir.direction}`,
+        points: activeRouteDir.geometry,
+        color: routeDetail.operator.color,
+        weight: 5,
+        dashed: Boolean(activeRouteDir.geometryEstimated),
+        casing: true,
+      });
     }
     if (walk.status === 'ok') {
       out.push({
@@ -657,28 +656,23 @@ export function MapView() {
       });
     }
     return out;
-  }, [activeTripAlt, layers.routes, routeDetail, selectedDirection, walk]);
+  }, [activeTripAlt, layers.routes, routeDetail, activeRouteDir, walk]);
 
   // --- DURAK İŞARETÇİLERİ ---
   const mapStops: MapStop[] = useMemo(() => {
     if (!layers.stops) return [];
     const byId = new Map<string, MapStop>();
-    if (routeDetail && !/^T[123]$/i.test(routeDetail.code)) {
-      const dirs = selectedDirection
-        ? routeDetail.directions.filter((d) => d.direction === selectedDirection)
-        : routeDetail.directions;
-      for (const d of dirs) {
-        for (const s of d.stops) {
-          byId.set(s.id, {
-            id: s.id,
-            name: s.name,
-            lat: s.lat,
-            lng: s.lng,
-            selected: selectedStop?.id === s.id,
-            highlighted: true,
-            alwaysVisible: true,
-          });
-        }
+    if (routeDetail && activeRouteDir && !/^T[123]$/i.test(routeDetail.code)) {
+      for (const s of activeRouteDir.stops) {
+        byId.set(s.id, {
+          id: s.id,
+          name: s.name,
+          lat: s.lat,
+          lng: s.lng,
+          selected: selectedStop?.id === s.id,
+          highlighted: true,
+          alwaysVisible: true,
+        });
       }
     } else if (viewport.visible) {
       for (const s of viewportStops) {
@@ -703,7 +697,7 @@ export function MapView() {
       });
     }
     return [...byId.values()];
-  }, [layers.stops, routeDetail, selectedDirection, viewport.visible, viewportStops, selectedStop]);
+  }, [layers.stops, routeDetail, activeRouteDir, viewport.visible, viewportStops, selectedStop]);
 
   // --- CANLI OTOBÜS İŞARETÇİLERİ (busId üzerinden tekilleştirilmiş) ---
   const mapBuses: MapBus[] = useMemo(() => {
@@ -794,37 +788,30 @@ export function MapView() {
 
   const fitKey = activeTripAlt
     ? `trip-${tripPlan?.computedAt}-${activeTripAlt.id}`
-    : routeDetail && autoFitRoute
-      ? `route-${routeDetail.code}-${selectedDirection ?? 'all'}`
+    : routeDetail && activeRouteDir && autoFitRoute
+      ? `route-${routeDetail.code}-${activeRouteDir.direction}`
       : undefined;
   const fitPoints = useMemo<[number, number][]>(() => {
     if (activeTripAlt) {
       const pts = activeTripAlt.legs.flatMap((l) => l.geometry ?? [[l.from.lat, l.from.lng], [l.to.lat, l.to.lng]] as [number, number][]);
       return pts;
     }
-    if (!routeDetail) return [];
-    const dirs = selectedDirection
-      ? routeDetail.directions.filter((d) => d.direction === selectedDirection)
-      : routeDetail.directions;
-    return dirs.flatMap((d) => d.geometry ?? d.stops.map((s) => [s.lat, s.lng] as [number, number]));
-  }, [activeTripAlt, routeDetail, selectedDirection]);
+    if (!activeRouteDir) return [];
+    return activeRouteDir.geometry ?? activeRouteDir.stops.map((s) => [s.lat, s.lng] as [number, number]);
+  }, [activeTripAlt, activeRouteDir]);
 
-  const missingGeometry = routeDetail && routeDetail.directions.length > 0 && routeDetail.directions.every((d) => !d.geometry);
-
-  const activeRouteDir = useMemo(() => {
-    if (!routeDetail?.directions.length) return null;
-    return routeDetail.directions.find((d) => d.direction === selectedDirection) ?? routeDetail.directions[0];
-  }, [routeDetail, selectedDirection]);
+  const missingGeometry = Boolean(routeDetail && activeRouteDir && !activeRouteDir.geometry);
 
   const toggleRouteDirection = useCallback(() => {
     if (!routeDetail || routeDetail.directions.length < 2) return;
-    const curIdx = routeDetail.directions.findIndex((d) => d.direction === selectedDirection);
+    const curDir = activeRouteDir?.direction ?? selectedDirection;
+    const curIdx = routeDetail.directions.findIndex((d) => d.direction === curDir);
     const nextDir = routeDetail.directions[(curIdx + 1) % routeDetail.directions.length];
     if (nextDir) {
       setSelectedDirection(nextDir.direction);
       setSelectedBusId(null);
     }
-  }, [routeDetail, selectedDirection]);
+  }, [routeDetail, activeRouteDir?.direction, selectedDirection]);
 
   return (
     <div
