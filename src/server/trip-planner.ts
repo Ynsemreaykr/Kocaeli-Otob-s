@@ -115,9 +115,24 @@ function buildGraph(): TransitGraph {
     }
   };
 
+/**
+ * Halka açık olmayan personel servis hatlarını (PS-P1..P10, PS-G1..G4, PS-K1..K5, P2+ vb.)
+ * ve turistik turları (MEHTAP) toplu taşıma yolculuk planlamasından hariç tutar.
+ * Not: P1 (Mevlana Kapalı Pazar - Mustafa Paşa - Trafo Meydan) halka açık pazar hattıdır.
+ */
+function isExcludedFromPublicTrip(code: string, longName: string): boolean {
+  const c = code.trim().toUpperCase();
+  if (/^PS-/i.test(c)) return true;
+  if (/^P([2-9]|\d{2,})$/i.test(c)) return true;
+  if (c === 'MEHTAP') return true;
+  if (/PERSONEL/i.test(longName)) return true;
+  return false;
+}
+
   for (const [routeId, dirs] of Object.entries(patterns)) {
     const r = routesById.get(routeId);
     if (!r) continue;
+    if (isExcludedFromPublicTrip(r.shortName, r.longName)) continue;
     const isTram = /^T[123]$/i.test(r.shortName);
     const op = operatorForRouteId(routeId);
     const color = isTram ? COLORS.akcaray : op.color;
