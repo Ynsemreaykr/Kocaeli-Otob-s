@@ -33,7 +33,7 @@ export const COLORS = {
   ulasimpark: '#1EA9BD',
   marmaray: '#7C3AED',
   metro: '#BE185D',
-  akcaray: '#EA580C',
+  akcaray: '#1E3A8A',
   unknown: '#6B7280',
   sponsored: '#D97706',
   error: '#DC2626',

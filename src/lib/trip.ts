@@ -19,7 +19,7 @@ export interface TripLeg {
   geometry: [number, number][] | null;
   /** Yürüyüş bacağında ORS rotası alınamadıysa true (sahte çizgi/süre üretilmez). */
   geometryUnavailable?: boolean;
-  /** İşletme/tür rengi: #1EA9BD, #006633, #7C3AED, #EA580C, #2563EB */
+  /** İşletme/tür rengi: #1EA9BD, #006633, #7C3AED, #1E3A8A, #2563EB */
   color: string;
   /** Otobüs/tramvay hat kodu (ör. "480", "T1") veya "Marmaray". */
   routeCode?: string;

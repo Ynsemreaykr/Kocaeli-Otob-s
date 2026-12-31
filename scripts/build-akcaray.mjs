@@ -172,7 +172,7 @@ const out = {
   modeLabel: 'Tramvay',
   status: 'operational',
   statusLabel: 'İşletmede',
-  color: '#EA580C',
+  color: '#1E3A8A',
   dashed: false,
   liveSupported: false,
   liveNote: 'KentKart API testinde T1, T2 ve T3 tramvay hatları için canlı araç konumu/varış verisi dönmediğinden yalnızca statik güzergâh ve istasyon bilgileri gösterilir.',

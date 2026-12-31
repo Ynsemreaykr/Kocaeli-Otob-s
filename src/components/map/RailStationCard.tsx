@@ -80,7 +80,7 @@ export function RailStationCard({
 
       {/* Aktarma bağlantıları */}
       {station.transfers.length > 0 && (
-        <div className="border-b border-line bg-orange-50/70 px-3 py-2 text-xs">
+        <div className="border-b border-line bg-blue-50/70 px-3 py-2 text-xs">
           <p className="mb-1 flex items-center gap-1 font-semibold" style={{ color: network.color }}>
             <ArrowLeftRight size={13} /> Aktarma bağlantıları
           </p>
